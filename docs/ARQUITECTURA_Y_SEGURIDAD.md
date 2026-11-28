@@ -12,12 +12,16 @@ plazadata/
   schemas.py                contratos Pydantic: valida TODA entrada y define las salidas
   repositories.py           acceso a datos: aquí vive todo el SQL, siempre parametrizado
   services.py               lógica de negocio: no sabe de HTTP ni de SQL
+  cuentas.py                cuentas de usuario: registro, ingreso (Argon2id), sesiones y preferencias por usuario
+  comunidad.py              comunidad de proveedores: opiniones por restaurante, reportes y moderación
+  informes.py               informes del emprendimiento (actividad, retención, embudo, metas) a partir de datos anónimos
+  actualizacion.py          actualización automática desde el DANE en segundo plano, con historial
   security.py               límite de ritmo, IP del cliente, autenticación del administrador, cabeceras
   errors.py                 manejo de errores predecible (sin trazas hacia el cliente)
   api/                      rutas delgadas: validan, llaman al servicio y responden
   etl/                      transform.py (validación), load.py (carga idempotente), dane.py (cliente SOAP con reintentos)
   main.py                   create_app(settings): arma la aplicación e inyecta las dependencias
-tests/                      77 pruebas (unitarias, integración y seguridad)
+tests/                      139 pruebas (unitarias, integración, seguridad, cuentas, comunidad e informes)
 ```
 
 Regla de dependencias: `api → services → repositories → db`. El dominio no depende de nada.
@@ -42,28 +46,44 @@ Regla de dependencias: `api → services → repositories → db`. El dominio no
 | 13 | Análisis de XML del DANE con valores por defecto | Medio: XXE, expansión de entidades | Sin DTD, sin entidades y sin recursos externos; https obligatorio; validación de la forma de la respuesta |
 | 14 | Sin reintentos ante fallos del DANE o de la base | Resiliencia | Reintentos con retroceso exponencial; `pool_pre_ping`; 503 con `Retry-After`; el panel muestra los últimos datos guardados |
 | 15 | Registros de texto sin correlación | Auditoría | JSON con `request_id`, eventos de seguridad e IP convertida en huella no reversible |
-| 16 | Todo en un archivo, sin pruebas | Mantenibilidad | Capas con inyección de dependencias y 77 pruebas |
+| 16 | Todo en un archivo, sin pruebas | Mantenibilidad | Capas con inyección de dependencias y pruebas automáticas (105 con las de cuentas) |
 
 ## 3. Correspondencia con OWASP Top 10 (2021)
 
 | Categoría | Estado |
 |---|---|
-| A01 Control de acceso | El único recurso privado (`/api/admin/*`) exige clave en cabecera, con bloqueo por intentos. El resto son datos públicos del DANE. |
-| A02 Fallos criptográficos | No se guardan contraseñas ni datos personales. HTTPS lo da el proveedor; se envía HSTS. Comparación de la clave en tiempo constante. |
+| A01 Control de acceso | `/api/admin/*` exige clave en cabecera, con bloqueo por intentos. `/api/cuenta/*` exige sesión, y toda consulta filtra por el `usuario_id` de la sesión (un usuario no puede leer ni cambiar datos de otro; hay prueba automática). El resto son datos públicos del DANE. |
+| A02 Fallos criptográficos | Contraseñas con Argon2id (`argon2-cffi`), con actualización del hash si cambian los parámetros. La base guarda la huella SHA-256 del token de sesión, no el token. HTTPS lo da el proveedor; se envía HSTS. |
 | A03 Inyección | SQL siempre con parámetros enlazados; comodines de LIKE escapados; salida HTML escapada; CSP sin scripts en línea. |
 | A04 Diseño inseguro | Listas cerradas (eventos, mercados), límites de tamaño y de ritmo, mínimo privilegio en los flujos de GitHub. |
 | A05 Configuración insegura | Cabeceras de seguridad, documentación oculta en producción, sin CORS (mismo origen), hosts permitidos opcionales. |
 | A06 Componentes vulnerables | Rangos de versión. Pendiente: archivo de bloqueo con hashes y revisión periódica (`pip-audit`). |
-| A07 Autenticación | Sin cuentas de usuario. Clave de administrador de alta entropía generada por el proveedor. |
+| A07 Autenticación | Sesión en cookie `HttpOnly; SameSite=Lax` (y `Secure` en producción) con token aleatorio de 256 bits y 30 días de vigencia; cerrar sesión la invalida en el servidor. Contraseña de 10 a 128 caracteres. Bloqueo de 15 minutos tras 10 contraseñas erróneas por IP; 5 registros por hora por IP. El ingreso responde igual y tarda lo mismo si el correo no existe. Anti-CSRF: cabecera `X-PlazaData` obligatoria en las escrituras. |
 | A08 Integridad de datos | Los datos del DANE se validan (estructura, rangos, fechas) antes de cargarlos; carga en una transacción. |
 | A09 Registro y monitoreo | Registro estructurado de accesos y eventos de seguridad. Pendiente: alertas automáticas. |
 | A10 SSRF | La única URL externa es fija (servicio del DANE) y se exige https. |
 
+## 3b. Comunidad de proveedores: decisiones de seguridad y responsabilidad
+
+| Riesgo | Control |
+|---|---|
+| Opiniones anónimas o suplantadas | Solo con sesión; cada opinión muestra el nombre del restaurante autor. Una opinión por restaurante y proveedor (restricción única en la base). |
+| Responsabilidad por lo publicado | Aviso visible en la lista, en cada proveedor y en el formulario: las opiniones son de cada restaurante y PlazaData no las verifica ni respalda. Normas de publicación junto al formulario. |
+| Contenido ofensivo, falso o con datos personales | Reporte por motivo (lista cerrada), uno por restaurante; con 3 reportes se oculta automáticamente; el administrador revisa, oculta o restaura. El autor ve si su opinión está oculta. |
+| XSS en comentarios | Se limpian caracteres de control e invisibles al recibirlos y el panel escapa todo al mostrarlo; la CSP no permite scripts en línea. |
+| Abuso / spam | Límite de 30 escrituras por hora por IP en la comunidad, campos con longitud máxima y validación estricta (campos desconocidos rechazados). |
+| CSRF | Igual que las cuentas: cabecera `X-PlazaData` obligatoria y cookie `SameSite=Lax`. |
+| Caché de respuestas personalizadas | `/api/comunidad` y `/api/datos` se envían con `Cache-Control: no-store` y el service worker no las guarda. |
+| Supresión de datos | Al eliminar una cuenta se borran sus opiniones y reportes; los proveedores que agregó quedan sin autor. |
+
 ## 4. Lo que NO se implementó, y por qué
 
-- **Cuentas, contraseñas (bcrypt/Argon2) y JWT.** La aplicación no tiene usuarios: la canasta vive en el navegador. Añadir cuentas hoy
-  aumentaría la superficie de ataque y obligaría a tratar datos personales (Ley 1581 de 2012) sin que el producto lo necesite.
-  Cuando se necesiten: Argon2id para contraseñas, sesiones en cookie `HttpOnly; Secure; SameSite=Lax` y protección CSRF.
+- **JWT.** Las sesiones son tokens opacos guardados (como huella) en la base: se pueden revocar al cerrar sesión, algo que un JWT
+  no permite sin una lista de revocación.
+- **Recuperación de contraseña y verificación del correo.** Requieren un servicio de envío de correo, que aún no existe
+  (es el mismo pendiente de las alertas por correo).
+- **Datos personales mínimos.** La cuenta solo pide correo, contraseña y, opcionalmente, el nombre del restaurante. Se pide la
+  autorización de tratamiento de datos (Ley 1581 de 2012) y se ofrece eliminar la cuenta con todos sus datos.
 - **Base de datos asíncrona.** Las rutas son funciones síncronas que FastAPI ejecuta en un grupo de hilos, así que no bloquean el
   bucle de eventos. Con el volumen de un piloto, un motor asíncrono añadiría complejidad sin beneficio medible.
 - **Modelos ORM completos.** Se usa SQLAlchemy Core con consultas parametrizadas, que cumple el objetivo de evitar inyección.
@@ -75,7 +95,14 @@ Regla de dependencias: `api → services → repositories → db`. El dominio no
    usuarios distintos o dejarse engañar. Verificación: abrir la app desde dos dispositivos y comprobar en los registros que el
    campo `ip` (una huella) es distinto en cada uno.
 2. **El límite de ritmo está en memoria.** Con más de un proceso o tras un reinicio, el conteo se pierde. Suficiente para un piloto.
-3. **Sin migraciones de esquema.** Las tablas se crean si faltan. Para cambios de esquema futuros: Alembic.
+3. **Sin migraciones de esquema.** Las tablas se crean si faltan (así se añadieron las de cuentas). Para cambiar tablas existentes: Alembic.
 4. **La tabla de eventos crece sin límite.** Definir un tiempo de retención antes de un uso amplio.
 5. **Los comentarios pueden contener datos personales** si alguien los escribe. La pantalla lo desaconseja; revisar antes de compartirlos.
 6. **Supuestos de datos:** la unidad de los huevos (por unidad) se infirió por la magnitud del precio.
+7. **Bloqueo de ingreso por IP.** Varias personas detrás de la misma red (por ejemplo, el wifi de un restaurante) comparten el
+   límite de 10 intentos fallidos. Suficiente para un piloto; a mayor escala, combinarlo con un límite por cuenta.
+8. **Consulta al DANE en el plan gratuito de Render.** El servicio devuelve el histórico de todo el país y puede tardar minutos y
+   usar bastante memoria. Verificar en los registros (`actualizacion_ok` / `actualizacion_error`) que termina bien en el plan
+   elegido; si no, apagarla con `ACTUALIZAR_DANE=0` y actualizar con `python actualizar_sipsa.py` desde un equipo.
+9. **Moderación manual.** La comunidad depende de reportes y de que el administrador revise `/admin`. Con más uso, definir
+   un tiempo de respuesta y términos de uso publicados.

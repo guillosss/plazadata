@@ -9,14 +9,15 @@ python -m pip install -r requirements.txt
 python -m uvicorn api:app --reload
 ```
 Abrir http://127.0.0.1:8000. Si la base está vacía, la aplicación carga sola `datos/sipsa_medellin.csv`.
-Si ya tenías un `sipsa.db` antiguo, bórralo y reinicia.
+Además, **cada vez que arranca consulta al DANE en segundo plano** y carga las semanas nuevas (ver «Actualización automática»).
+Las tablas nuevas de cada versión se crean solas: no hace falta borrar `sipsa.db`.
 
 ## Pruebas
 ```
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-77 pruebas: reglas de dominio, validación de entradas, ETL, API y seguridad (inyección, límites, autenticación, cabeceras).
+139 pruebas: reglas de dominio, validación de entradas, ETL, API, cuentas de usuario, comunidad, informes, actualización automática y seguridad (inyección, límites, autenticación, cabeceras, aislamiento entre usuarios).
 
 ## Configuración (variables de entorno)
 Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
@@ -29,19 +30,71 @@ Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
 | `PROXY_HOPS` | Proxies de confianza delante de la app | `0` |
 | `ALLOWED_HOSTS` | Dominios permitidos, separados por comas | cualquiera |
 | `LOG_LEVEL` | Nivel de registro | `INFO` |
+| `ACTUALIZAR_DANE` | Consultar el DANE al arrancar (`0` para apagarlo) | `1` |
+| `ACTUALIZAR_CADA_HORAS` | Repetir la consulta mientras la app siga encendida (`0` = solo al arrancar) | `24` |
 
 Generar una clave: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
 
-## Resultados de uso (indicadores del piloto)
-Abre `/admin` y escribe la clave. Muestra usuarios por semana, eventos y comentarios.
-La medición es anónima: un identificador aleatorio por navegador, sin nombre, correo ni IP.
+## Cuentas de usuario (multiusuario)
+La cuenta es opcional: sin cuenta, la app funciona como antes y guarda la canasta en el navegador.
+Con cuenta (pestaña **Cuenta** → **Crear cuenta**), la canasta, las alertas y el mercado elegido se guardan en el servidor:
+cada persona ve solo lo suyo y lo recupera al entrar desde otro dispositivo.
 
-## Actualizar los precios desde el servicio oficial del DANE
-```
-python -m pip install -r requirements-actualizar.txt
-python actualizar_sipsa.py
-```
-Carga ambos mercados, reintenta si el DANE falla y no duplica filas.
+- Al crear la cuenta se sube la canasta que ya había en ese dispositivo.
+- Al cerrar sesión se borran del dispositivo la canasta y las alertas (útil si varias personas usan el mismo celular o computador).
+- **Eliminar mi cuenta** (pide la contraseña) borra del servidor la cuenta, la canasta y las alertas.
+
+Rutas de la API (prefijo `/api/cuenta`): `POST /registro`, `POST /ingresar`, `POST /salir`, `GET /yo`,
+`GET /preferencias`, `PUT /preferencias` y `POST /eliminar`. Las escrituras exigen la cabecera `X-PlazaData: 1`.
+Las tablas nuevas (`usuario`, `sesion`, `canasta_item`, `alerta`) se crean solas al arrancar; no hace falta borrar `sipsa.db`.
+
+Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
+
+## Top 10 de la semana
+Pestaña **Top 10**: con los datos de la última semana publicada por el DANE muestra
+- **Más económicos**: los 10 productos con menor precio promedio por kilo (aceites, por litro, y huevos, por unidad, no se incluyen porque no son comparables por kilo);
+- **Más bajaron**: los 10 con mayor baja de precio frente a la semana anterior.
+Se puede cambiar de mercado y agregar cualquier producto a la canasta con «+». API: `GET /api/precios/top?mercado=mayorista&criterio=economicos|bajaron`.
+
+## Comunidad de proveedores
+Pestaña **Proveedores**: los restaurantes califican a sus proveedores con 1 a 5 estrellas y un comentario, y todos pueden leerlos.
+- Leer es libre. Publicar exige cuenta **con el nombre del restaurante**, que aparece como autor de cada opinión.
+- Cada restaurante tiene **una** opinión por proveedor; puede editarla o borrarla.
+- Se muestra siempre el aviso: las opiniones son de cada restaurante, que responde por lo que publica; PlazaData no las verifica ni las respalda.
+- No se duplican proveedores: «Doña Rosa S.A.S.» y «dona rosa sas» son el mismo.
+- Cualquier restaurante puede **reportar** una opinión (ofensiva, falsa, con datos personales, spam). Con 3 reportes de restaurantes distintos se oculta
+  hasta que el administrador la revise en `/admin` (ocultar o restaurar). Si el autor la edita, vuelve a publicarse.
+- Al eliminar una cuenta se borran sus opiniones; los proveedores que agregó quedan para los demás.
+
+API (prefijo `/api/comunidad`): `GET /opciones`, `GET /proveedores`, `POST /proveedores`, `GET /proveedores/{id}`,
+`PUT /proveedores/{id}/mi-resena`, `DELETE /proveedores/{id}/mi-resena`, `POST /resenas/{id}/reportar`.
+
+## Informes del emprendimiento
+Abre `/admin` y escribe la clave. El informe incluye:
+- **Resumen**: usuarios únicos, activos en 7 y 30 días, adherencia (activos 7 d / 30 d), aperturas, cuentas y opiniones.
+- **Metas del piloto** con semáforo: cobertura de datos, restaurantes con cuenta, uso semanal, activación (canasta de 5 o más insumos), retención y opiniones.
+- **Actividad por semana** (activos, nuevos, recurrentes, aperturas, cuentas y opiniones nuevas) con gráfica.
+- **Retención por cohorte**: de quienes empezaron cada semana, cuántos vuelven en las semanas 1 a 4.
+- **Frecuencia de uso** (días con uso en 30 días) y días promedio entre visitas.
+- **Embudo de activación**: abrir → armar canasta → consultar a fondo → alertas → cuenta → comunidad.
+- **Cuándo la usan**: por día de la semana y franja horaria.
+- **Funciones más usadas** y **productos más consultados**.
+- **Comunidad**: proveedores, opiniones, calificación promedio, mejor calificados y **moderación** de opiniones reportadas.
+- **Datos del DANE**: última semana, registros, cobertura, historial de actualizaciones y botón para actualizar ahora.
+- Cada tabla se descarga en **CSV** y el informe se puede **imprimir o guardar en PDF**.
+
+La medición es anónima: un identificador aleatorio por navegador, sin nombre, correo ni IP. API: `GET /api/admin/informe`.
+
+## Actualización automática desde el DANE
+Cada vez que la aplicación arranca, consulta el servicio web oficial del DANE (SIPSA) **en segundo plano**:
+la app responde de inmediato con los datos que ya tiene y, cuando el DANE contesta, carga las semanas nuevas
+(la carga no duplica filas). Mientras siga encendida, repite la consulta cada 24 horas.
+- Si el DANE no responde, la app sigue funcionando con los últimos datos y el error queda en el historial de `/admin`.
+- El panel muestra hasta qué semana hay datos y si está «buscando datos nuevos del DANE…». Si llegan semanas nuevas mientras se usa, avisa.
+- El estado está en `GET /api/datos/estado`. Desde `/admin` se puede lanzar una actualización manual.
+- La consulta al DANE puede tardar varios minutos: el servicio devuelve el histórico de todo el país.
+
+También se puede actualizar a mano: `python actualizar_sipsa.py`.
 
 ## Publicar en Render
 1. Subir el repositorio a GitHub (incluye `render.yaml`).
@@ -55,7 +108,9 @@ El servicio gratuito se duerme tras 15 minutos sin uso y la base gratuita expira
 Ver [`docs/ARQUITECTURA_Y_SEGURIDAD.md`](docs/ARQUITECTURA_Y_SEGURIDAD.md): capas, hallazgos de la revisión, correspondencia con OWASP Top 10, lo que no se implementó y los riesgos pendientes.
 
 ## Límites conocidos
-- La canasta y las alertas se guardan en el navegador (sin cuenta de usuario).
+- Sin cuenta, la canasta y las alertas se guardan solo en el navegador.
+- Las opiniones de proveedores no se verifican; la moderación es por reportes y revisión manual.
+- No hay recuperación de contraseña ni verificación del correo (requieren un servicio de envío de correo).
 - Las alertas se muestran en el panel; el envío por correo no está implementado.
 - La unidad de los huevos (por unidad) se infirió por la magnitud del precio; confirmar con el DANE.
 - Entre mercados, algunos productos tienen presentaciones distintas: comparar con cautela.

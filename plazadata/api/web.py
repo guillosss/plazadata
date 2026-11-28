@@ -21,6 +21,11 @@ def admin(request: Request) -> FileResponse:
     return _static(request, "admin.html")
 
 
+@router.get("/favicon.ico")
+def favicon(request: Request) -> FileResponse:
+    return _static(request, "icons/icon-192.png", media_type="image/png")
+
+
 @router.get("/manifest.webmanifest")
 def manifiesto(request: Request) -> FileResponse:
     return _static(request, "manifest.webmanifest", media_type="application/manifest+json")

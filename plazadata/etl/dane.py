@@ -11,6 +11,7 @@ import logging
 import random
 import time
 from typing import Any, Callable, Sequence
+from urllib.parse import urlparse, urlunparse
 
 import pandas as pd
 
@@ -26,15 +27,39 @@ class ErrorServicioDane(RuntimeError):
     """El servicio del DANE no respondió correctamente tras agotar los reintentos."""
 
 
+#: Únicos servidores de los que se aceptan documentos (el WSDL del DANE importa su esquema XSD desde el mismo servidor).
+HOSTS_PERMITIDOS: frozenset[str] = frozenset({"appweb.dane.gov.co"})
+
+
+def url_segura(url: str) -> str:
+    """Solo deja descargar documentos del DANE y siempre por https.
+
+    El WSDL publica su esquema como ``http://appweb.dane.gov.co:80/...?xsd=1``: se reescribe a https (sin puerto)
+    y se rechaza cualquier otro servidor, para que un documento manipulado no haga que la app descargue de otro lado.
+    """
+    partes = urlparse(str(url))
+    host = (partes.hostname or "").lower()
+    if partes.scheme not in ("http", "https") or host not in HOSTS_PERMITIDOS:
+        raise ValueError(f"Referencia externa no permitida: {url}")
+    return urlunparse(("https", host, partes.path, partes.params, partes.query, ""))
+
+
 def _llamada_soap(url: str, binding: str, timeout_s: int, timeout_operacion_s: int) -> list[dict[str, Any]]:
     """Llamada real con zeep. Se importa aquí para que la API web no dependa de zeep."""
     from zeep import Client, Settings
     from zeep.helpers import serialize_object
     from zeep.transports import Transport
 
-    # Análisis de XML endurecido: sin DTD, sin entidades y sin recursos externos (previene XXE y «billion laughs»).
-    ajustes = Settings(strict=True, forbid_dtd=True, forbid_entities=True, forbid_external=True)
-    cliente = Client(url + "?WSDL", transport=Transport(timeout=timeout_s, operation_timeout=timeout_operacion_s), settings=ajustes)
+    class TransporteDane(Transport):
+        """Todo documento (WSDL y esquemas importados) pasa por ``url_segura`` antes de descargarse."""
+        def load(self, url):  # type: ignore[override]
+            return super().load(url_segura(url))
+
+    # Análisis de XML endurecido: sin DTD ni entidades (previene XXE y «billion laughs»). Las referencias externas se
+    # permiten solo porque TransporteDane las limita al servidor del DANE por https.
+    ajustes = Settings(strict=True, forbid_dtd=True, forbid_entities=True, forbid_external=False)
+    transporte = TransporteDane(timeout=timeout_s, operation_timeout=timeout_operacion_s)
+    cliente = Client(url + "?WSDL", transport=transporte, settings=ajustes)
     servicio = cliente.create_service(binding, url)     # fuerza https en lugar de la dirección http que publica el WSDL
     return serialize_object(servicio.promediosSipsaSemanaMadr())
 

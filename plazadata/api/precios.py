@@ -5,7 +5,9 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from ..schemas import ComparacionOut, MercadoOut, PrecioOut, PuntoHistorico, Salud
+from fastapi import Request
+
+from ..schemas import ComparacionOut, EstadoDatos, MercadoOut, PrecioOut, PuntoHistorico, Salud, TopOut
 from ..security import limitar
 from ..services import PreciosService
 from .deps import servicio_precios
@@ -49,6 +51,21 @@ def precios_historico(producto: str = _Producto, semanas: int = Query(default=12
                       svc: PreciosService = Depends(servicio_precios)) -> List[PuntoHistorico]:
     """Serie semanal de un producto (lista vacía si no hay datos en ese mercado)."""
     return svc.historico(producto, semanas, mercado)
+
+
+@router.get("/precios/top", response_model=TopOut, response_model_exclude_none=True)
+def precios_top(mercado: str = _Mercado, criterio: str = Query(default="economicos", pattern="^(economicos|bajaron)$"),
+                limite: int = Query(default=10, ge=1, le=20), svc: PreciosService = Depends(servicio_precios)) -> TopOut:
+    """Top 10 de la última semana: los más económicos por kilo o los que más bajaron de precio."""
+    return svc.top(mercado, criterio, limite)
+
+
+@router.get("/datos/estado", response_model=EstadoDatos)
+def datos_estado(request: Request) -> EstadoDatos:
+    """Última semana disponible y si la app está consultando al DANE en este momento."""
+    e = request.app.state.actualizador.estado()
+    return EstadoDatos(ultima_fecha_datos=e.ultima_fecha_datos, actualizando=e.actualizando,
+                       ultimo_estado=e.ultimo_estado, ultima_verificacion=e.ultima_verificacion)
 
 
 @router.get("/precios/comparar", response_model=ComparacionOut)

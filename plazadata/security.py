@@ -143,7 +143,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
             h.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         ruta = request.url.path
-        if ruta.startswith("/api/admin") or ruta.startswith("/admin"):
+        if ruta.startswith(("/api/admin", "/admin", "/api/cuenta", "/api/comunidad", "/api/datos")):   # privados o cambiantes: sin caché
             h["Cache-Control"] = "no-store"
         elif ruta.startswith("/api/") and request.method == "GET" and respuesta.status_code == 200:
             h.setdefault("Cache-Control", "public, max-age=300")   # datos públicos que cambian una vez por semana

@@ -1,6 +1,6 @@
 // Service worker de PlazaData: permite instalar la app y verla sin conexión con los últimos datos guardados.
-const VERSION = "pd-v2";
-const BASE = ["/", "/static/app.css", "/static/app.js", "/manifest.webmanifest", "/static/icons/icon-192.png"];
+const VERSION = "pd-v5";
+const BASE = ["/", "/static/app.css?v=0.6.0", "/static/app.js?v=0.6.0", "/manifest.webmanifest", "/static/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));
@@ -25,6 +25,8 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/admin") || url.pathname.startsWith("/admin")) return;   // nunca guardar el resumen privado
+  if (url.pathname.startsWith("/api/cuenta")) return;     // datos de la cuenta: nunca en la caché del dispositivo
+  if (url.pathname.startsWith("/api/comunidad") || url.pathname.startsWith("/api/datos")) return;   // personales o cambiantes
 
   if (url.pathname.startsWith("/api/")) {
     // Datos: primero la red. Sin conexión, o si el servidor falla (5xx), el último dato guardado.

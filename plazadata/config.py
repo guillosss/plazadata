@@ -31,6 +31,13 @@ def normalizar_url_bd(url: str) -> str:
     return url
 
 
+def _numero(valor: str | None, defecto: float) -> float:
+    try:
+        return max(0.0, float(valor)) if valor not in (None, "") else defecto
+    except ValueError:
+        return defecto
+
+
 @dataclass(frozen=True)
 class Settings:
     """Valores de configuración inmutables. Se inyectan en ``create_app`` (facilita las pruebas)."""
@@ -42,12 +49,16 @@ class Settings:
     proxy_hops: int = 0
     hosts_permitidos: tuple[str, ...] = ()
     log_level: str = "INFO"
-    max_cuerpo_bytes: int = 8 * 1024
+    max_cuerpo_bytes: int = 16 * 1024      # cabe una canasta de 40 insumos con sus alertas
     ruta_static: Path = RAIZ / "static"
     rutas_datos: tuple[Path, ...] = field(default_factory=lambda: (
         RAIZ / "datos" / "sipsa_medellin.csv",
         RAIZ / "datos" / "sipsa_central_mayorista_2026.xlsx",
     ))
+    #: Consultar el DANE al arrancar (en segundo plano). Apagado por defecto en las pruebas; encendido desde el entorno.
+    actualizar_al_iniciar: bool = False
+    #: Cada cuántas horas repetir la consulta mientras la app siga encendida (0 = solo al arrancar).
+    actualizar_cada_horas: float = 24.0
 
     @property
     def es_produccion(self) -> bool:
@@ -73,4 +84,6 @@ class Settings:
             proxy_hops=hops,
             hosts_permitidos=hosts,
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+            actualizar_al_iniciar=os.getenv("ACTUALIZAR_DANE", "1").strip().lower() not in {"0", "no", "false"},
+            actualizar_cada_horas=_numero(os.getenv("ACTUALIZAR_CADA_HORAS"), 24.0),
         )

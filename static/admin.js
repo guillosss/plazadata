@@ -1,28 +1,151 @@
 "use strict";
-// Página privada de resultados. La clave se envía en una cabecera (nunca en la URL) y solo se guarda en memoria.
+// Informes privados de PlazaData. La clave se envía en una cabecera (nunca en la URL) y solo vive en memoria.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-const tabla = (cols, filas) => `<table><thead><tr>${cols.map((c) => `<th>${esc(c[0])}</th>`).join("")}</tr></thead><tbody>${
-  filas.length ? filas.map((f) => `<tr>${cols.map((c) => `<td>${esc(f[c[1]])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${cols.length}">Sin datos todavía</td></tr>`}</tbody></table>`;
+const num = (v, dec = 0) => v === null || v === undefined ? "–" : Number(v).toLocaleString("es-CO", { maximumFractionDigits: dec });
 const MENSAJES = { 401: "Clave incorrecta.", 429: "Demasiados intentos fallidos. Espera unos minutos.", 503: "El resumen está desactivado: falta definir ADMIN_KEY (16 caracteres o más) en el servidor." };
+let CLAVE = null;
+const TABLAS = {};          // datos de cada tabla, para exportarlos a CSV
 
-async function cargar() {
+async function pedir(ruta, metodo = "GET") {
+  const r = await fetch(ruta, { method: metodo, headers: { "X-Admin-Key": CLAVE }, cache: "no-store" });
+  if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+  return r.status === 204 ? null : r.json();
+}
+
+// ---------------------------------------------------------------- piezas
+function tabla(id, cols, filas, opciones = {}) {
+  TABLAS[id] = { cols, filas };
+  const celda = (f, c) => { const v = typeof c[1] === "function" ? c[1](f) : f[c[1]]; return c[2] === "html" ? v : esc(v); };
+  const cuerpo = filas.length ? filas.map((f) => `<tr>${cols.map((c) => `<td>${celda(f, c)}</td>`).join("")}</tr>`).join("")
+    : `<tr><td colspan="${cols.length}">Sin datos todavía</td></tr>`;
+  return `<div class="tabla"><table><thead><tr>${cols.map((c) => `<th>${esc(c[0])}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table>
+    ${opciones.sinCsv ? "" : `<button class="csv" data-csv="${id}">Descargar CSV</button>`}</div>`;
+}
+function barras(filas, sufijo = "") {
+  const max = Math.max(1, ...filas.map((f) => f.valor));
+  return `<div class="barras">${filas.map((f) => `<div class="barra"><span class="et">${esc(f.etiqueta)}</span>
+    <i><b data-w="${Math.round(f.valor / max * 100)}"></b></i><span class="v">${num(f.valor, 1)}${f.pct !== null && f.pct !== undefined ? ` · ${num(f.pct, 1)} %` : sufijo}</span></div>`).join("")}</div>`;
+}
+function graficaSemanas(semanas) {
+  if (!semanas.length) return "";
+  const W = 860, H = 180, L = 30, B = 26, T = 14, max = Math.max(1, ...semanas.map((s) => s.activos));
+  const ancho = (W - L) / semanas.length;
+  const cols = semanas.map((s, i) => {
+    const h = (H - B - T) * s.activos / max, x = L + i * ancho + ancho * 0.15;
+    return `<rect x="${x.toFixed(1)}" y="${(H - B - h).toFixed(1)}" width="${(ancho * 0.7).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="#1f7a4d"><title>${esc(s.semana_desde)}: ${s.activos} activos</title></rect>
+      ${semanas.length <= 16 || i % Math.ceil(semanas.length / 12) === 0 ? `<text x="${(x + ancho * 0.35).toFixed(1)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#6b7280">${esc(s.semana_desde.slice(5))}</text>` : ""}`;
+  }).join("");
+  return `<svg class="grafica" viewBox="0 0 ${W} ${H}" role="img" aria-label="Usuarios activos por semana">
+    <text x="0" y="${T + 4}" font-size="10" fill="#6b7280">${max}</text><text x="0" y="${H - B}" font-size="10" fill="#6b7280">0</text>
+    <line x1="${L}" x2="${W}" y1="${H - B}" y2="${H - B}" stroke="#e4e6ea"/>${cols}</svg>`;
+}
+const marca = (m) => m.cumple === null ? '<span class="sem gris">Sin datos</span>' : m.cumple ? '<span class="sem ok">Cumple</span>' : '<span class="sem no">No cumple</span>';
+const celdaRet = (v) => v === null || v === undefined ? '<span class="tenue">–</span>' : `<span class="ret r${Math.min(4, Math.floor(v / 25))}">${num(v, 1)} %</span>`;
+
+function descargarCsv(id) {
+  const t = TABLAS[id]; if (!t) return;
+  const limpio = (v) => String(v ?? "").replace(/<[^>]*>/g, "");
+  const seguro = (v) => { let s = limpio(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };   // evita fórmulas en Excel
+  const filas = [t.cols.map((c) => seguro(c[0])).join(";")]
+    .concat(t.filas.map((f) => t.cols.map((c) => seguro(typeof c[1] === "function" ? (c[3] ? c[3](f) : c[1](f)) : f[c[1]])).join(";")));
+  const blob = new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `plazadata_${id}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// ---------------------------------------------------------------- informe
+function pintar(inf, res, reportadas) {
+  const secciones = [["resumen", "Resumen"], ["metas", "Metas del piloto"], ["actividad", "Actividad"], ["retencion", "Retención"],
+    ["frecuencia", "Frecuencia"], ["embudo", "Embudo"], ["horarios", "Horarios"], ["funciones", "Funciones y productos"],
+    ["comunidad", "Comunidad"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
+  $("#datos").innerHTML = `
+    <div class="barra-sup"><span class="sub">Generado: ${esc(inf.generado_en)} (hora de Colombia)</span>
+      <span><button id="recargar" class="sec">Actualizar informe</button> <button id="imprimir" class="sec">Imprimir o guardar PDF</button></span></div>
+    <nav class="indice">${secciones.map(([k, t]) => `<a href="#s-${k}">${t}</a>`).join("")}</nav>
+
+    <section id="s-resumen"><h2>Resumen</h2>
+      <div class="tarjetas">${inf.kpis.map((k) => `<div class="t"><b>${num(k.valor, 1)}${k.detalle === "%" ? " %" : ""}</b><small>${esc(k.etiqueta)}</small>${k.detalle && k.detalle !== "%" ? `<em>${esc(k.detalle)}</em>` : ""}</div>`).join("")}</div></section>
+
+    <section id="s-metas"><h2>Metas del piloto</h2><p class="sub">Indicadores con su meta (Anexos 7 y 8). Las marcadas como «propuesta» son metas sugeridas para esta etapa.</p>
+      ${tabla("metas", [["Indicador", "indicador"], ["Valor", (m) => m.valor === null ? "–" : `${num(m.valor, 1)} ${m.unidad}`], ["Meta", (m) => `${num(m.meta)} ${m.unidad}`],
+        ["Estado", marca, "html", (m) => m.cumple === null ? "Sin datos" : m.cumple ? "Cumple" : "No cumple"], ["Nota", "nota"]], inf.metas)}</section>
+
+    <section id="s-actividad"><h2>Actividad por semana</h2><p class="sub">Usuarios activos = navegadores que usaron la app esa semana. Recurrentes = ya la habían usado antes.</p>
+      ${graficaSemanas(inf.por_semana)}
+      ${tabla("semanas", [["Semana desde (lunes)", "semana_desde"], ["Activos", "activos"], ["Nuevos", "nuevos"], ["Recurrentes", "recurrentes"],
+        ["Aperturas", "aperturas"], ["Cuentas nuevas", "cuentas_nuevas"], ["Opiniones nuevas", "opiniones_nuevas"]], [...inf.por_semana].reverse())}</section>
+
+    <section id="s-retencion"><h2>Retención por cohorte</h2><p class="sub">De quienes empezaron cada semana, qué porcentaje volvió en las semanas siguientes.</p>
+      ${tabla("retencion", [["Empezaron la semana", "semana_desde"], ["Usuarios", "usuarios"],
+        ...[0, 1, 2, 3].map((i) => [`Semana ${i + 1}`, (c) => celdaRet(c.retencion[i]), "html", (c) => c.retencion[i] ?? ""])], [...inf.retencion].reverse())}</section>
+
+    <section id="s-frecuencia"><h2>Frecuencia de uso</h2><p class="sub">Días distintos con uso en los últimos 30 días, entre los usuarios activos de ese periodo.
+      ${inf.dias_entre_visitas !== null ? `En promedio pasan <b>${num(inf.dias_entre_visitas, 1)} días</b> entre una visita y la siguiente.` : ""}</p>
+      ${barras(inf.frecuencia)}</section>
+
+    <section id="s-embudo"><h2>Embudo de activación</h2><p class="sub">Cuántos usuarios llegaron a cada paso (porcentaje sobre el total).</p>
+      ${barras(inf.embudo)}</section>
+
+    <section id="s-horarios"><h2>Cuándo la usan</h2><p class="sub">Aperturas de la app por día y por franja horaria (hora de Colombia).</p>
+      <div class="dos"><div><h3>Por día</h3>${barras(inf.por_dia)}</div><div><h3>Por franja</h3>${barras(inf.por_franja)}</div></div></section>
+
+    <section id="s-funciones"><h2>Funciones más usadas</h2>${barras(inf.funciones)}
+      <h3>Productos más consultados</h3><p class="sub">Veces que se abrió su histórico o se agregó a una canasta.</p>${barras(inf.productos_consultados, " veces")}</section>
+
+    <section id="s-comunidad"><h2>Comunidad de proveedores</h2>
+      <div class="tarjetas">${inf.comunidad.map((k) => `<div class="t"><b>${num(k.valor, 2)}</b><small>${esc(k.etiqueta)}</small>${k.detalle ? `<em>${esc(k.detalle)}</em>` : ""}</div>`).join("")}</div>
+      <h3>Mejor calificados</h3>${inf.mejores_proveedores.length ? barras(inf.mejores_proveedores, " ★") : '<p class="sub">Aún no hay opiniones.</p>'}
+      <h3>Opiniones reportadas (moderación)</h3><p class="sub">Con 3 reportes de restaurantes distintos, una opinión se oculta sola. Revísalas aquí.</p>
+      ${reportadas.length ? reportadas.map((r) => `<div class="com ${r.oculta ? "oculta" : ""}"><small>${esc(r.proveedor)} · ${esc(r.autor || "Restaurante")} · ${"★".repeat(r.estrellas)} ·
+        ${r.reportes} reporte(s): ${esc(r.motivos.join(", "))} · ${r.oculta ? "OCULTA" : "visible"}</small>${esc(r.comentario || "(sin comentario)")}
+        <div class="acc">${r.oculta ? `<button class="sec" data-mod="restaurar" data-id="${r.id}">Restaurar (revisada)</button>` : `<button class="sec" data-mod="ocultar" data-id="${r.id}">Ocultar</button>`}</div></div>`).join("")
+        : '<p class="sub">No hay opiniones reportadas.</p>'}</section>
+
+    <section id="s-datos"><h2>Datos del DANE</h2>
+      <div class="tarjetas">${inf.datos.map((k) => `<div class="t"><b>${k.valor === null ? esc(k.detalle) : num(k.valor, 1) + (k.detalle === "%" ? " %" : "")}</b><small>${esc(k.etiqueta)}</small>${k.valor !== null && k.detalle && k.detalle !== "%" ? `<em>${esc(k.detalle)}</em>` : ""}</div>`).join("")}</div>
+      <p><button id="actualizarDane">Traer ahora los últimos datos del DANE</button> <span id="msgDane" class="sub"></span></p>
+      <h3>Historial de actualizaciones</h3>
+      ${tabla("actualizaciones", [["Inicio", "iniciada_en"], ["Origen", "origen"], ["Estado", "estado"], ["Filas", "filas"], ["Última semana", "ultima_fecha"],
+        ["Semanas nuevas", "semanas_nuevas"], ["Mensaje", "mensaje"]], inf.actualizaciones)}</section>
+
+    <section id="s-comentarios"><h2>Comentarios de los usuarios</h2>
+      ${res.comentarios.length ? res.comentarios.map((c) => `<div class="com"><small>${esc(c.fecha)} · ${esc(c.pantalla || "")}</small>${esc(c.texto)}</div>`).join("") : '<p class="sub">Sin comentarios todavía.</p>'}
+      <h3>Por usuario (código aleatorio)</h3>
+      ${tabla("usuarios", [["Código", "cliente"], ["Primer uso", "primer_uso"], ["Último uso", "ultimo_uso"], ["Días activos", "dias_activos"], ["Semanas activas", "semanas_activas"], ["Eventos", "eventos"]], res.por_usuario)}
+    </section>
+    <p class="sub">${esc(inf.nota)}</p>`;
+
+  document.querySelectorAll("[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });     // sin estilos en línea (CSP)
+  document.querySelectorAll("[data-csv]").forEach((b) => b.addEventListener("click", () => descargarCsv(b.dataset.csv)));
+  $("#recargar").addEventListener("click", cargarTodo);
+  $("#imprimir").addEventListener("click", () => window.print());
+  $("#actualizarDane").addEventListener("click", async () => {
+    try { const r = await pedir("/api/admin/actualizar", "POST"); $("#msgDane").textContent = r.mensaje + " Puede tardar varios minutos; luego pulsa «Actualizar informe»."; }
+    catch (e) { $("#msgDane").textContent = "No se pudo iniciar."; }
+  });
+  document.querySelectorAll("[data-mod]").forEach((b) => b.addEventListener("click", async () => {
+    try { await pedir(`/api/admin/opiniones/${b.dataset.id}/${b.dataset.mod}`, "POST"); cargarTodo(); } catch (e) { alert("No se pudo aplicar."); }
+  }));
+}
+
+async function cargarTodo() {
+  try {
+    const [inf, res, rep] = await Promise.all([pedir("/api/admin/informe"), pedir("/api/admin/resumen"), pedir("/api/admin/opiniones-reportadas")]);
+    $("#acceso").hidden = true; $("#datos").hidden = false;
+    pintar(inf, res, rep);
+  } catch (e) {
+    CLAVE = null; $("#acceso").hidden = false; $("#datos").hidden = true;
+    $("#error").textContent = e.status ? (MENSAJES[e.status] || "No se pudo cargar (" + e.status + ").") : "No hay conexión con el servidor.";
+  }
+}
+
+function entrar() {
   const clave = $("#clave").value;
   $("#error").textContent = "";
   if (!clave) { $("#error").textContent = "Escribe la clave."; return; }
-  let r;
-  try { r = await fetch("/api/admin/resumen", { headers: { "X-Admin-Key": clave }, cache: "no-store" }); }
-  catch (e) { $("#error").textContent = "No hay conexión con el servidor."; return; }
-  if (!r.ok) { $("#error").textContent = MENSAJES[r.status] || "No se pudo cargar (" + r.status + ")."; return; }
-  const d = await r.json();
-  $("#clave").value = "";
-  $("#acceso").hidden = true; $("#datos").hidden = false;
-  $("#datos").innerHTML = `<div class="tarjetas"><div class="t"><b>${esc(d.usuarios_unicos)}</b><small>usuarios únicos</small></div><div class="t"><b>${esc(d.eventos_total)}</b><small>eventos registrados</small></div><div class="t"><b>${esc(d.comentarios.length)}</b><small>comentarios</small></div></div>
-    <h2>Usuarios activos por semana</h2>${tabla([["Semana desde (lunes)", "semana_desde"], ["Usuarios", "usuarios"], ["Aperturas de la app", "aperturas"]], d.por_semana)}
-    <h2>Por usuario (código aleatorio)</h2>${tabla([["Código", "cliente"], ["Primer uso", "primer_uso"], ["Último uso", "ultimo_uso"], ["Días activos", "dias_activos"], ["Semanas activas", "semanas_activas"], ["Eventos", "eventos"]], d.por_usuario)}
-    <h2>Qué hacen</h2>${tabla([["Evento", "evento"], ["Veces", "n"]], d.por_evento)}
-    <h2>Comentarios</h2>${d.comentarios.length ? d.comentarios.map((c) => `<div class="com"><small>${esc(c.fecha)} · ${esc(c.pantalla || "")}</small>${esc(c.texto)}</div>`).join("") : '<p class="sub">Sin comentarios todavía.</p>'}
-    <p class="sub">${esc(d.nota)}</p>`;
+  CLAVE = clave; $("#clave").value = "";
+  cargarTodo();
 }
-$("#ver").addEventListener("click", cargar);
-$("#clave").addEventListener("keydown", (e) => { if (e.key === "Enter") cargar(); });
+$("#ver").addEventListener("click", entrar);
+$("#clave").addEventListener("keydown", (e) => { if (e.key === "Enter") entrar(); });

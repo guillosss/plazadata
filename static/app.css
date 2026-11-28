@@ -68,3 +68,53 @@
   .leyenda i.l-mayorista { background:#1f7a4d; } .leyenda i.l-minorista { background:#c2680a; }
   .tenue { color:var(--gris); }
   .oculto { display:none !important; }
+  /* Cuenta */
+  .etiqueta { display:block; font-size:13px; font-weight:600; margin-top:14px; }
+  .etiqueta .campo { font-weight:400; }
+  .check { display:flex; gap:10px; align-items:flex-start; font-size:12px; color:var(--gris); line-height:1.5; margin-top:14px; }
+  .check input { margin-top:3px; flex:none; }
+  .error { color:var(--rojo); font-size:13px; margin-top:10px; min-height:1em; }
+  .perfil { background:var(--fondo); border-radius:12px; padding:14px 16px; margin:8px 0 6px; }
+  .perfil b { display:block; font-size:16px; }
+  .perfil span { color:var(--gris); font-size:13px; }
+  .btn.peligro { background:#fff; color:var(--rojo); border:1.5px solid var(--rojo); }
+  /* Encabezado con cuenta */
+  .acciones { display:flex; gap:14px; align-items:center; }
+  .accion.cuenta { color:var(--verde); font-weight:600; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .accion.act { text-decoration:underline; }
+  nav button { font-size:12px; }
+  .pie.datos { margin-top:6px; }
+  /* Top 10 */
+  ol.top { list-style:none; padding:0; margin:0; }
+  .item-top { display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--linea); cursor:pointer; }
+  .item-top .pos { flex:none; width:30px; height:30px; border-radius:50%; background:var(--verde-claro); color:var(--verde); font-weight:700; font-size:14px; display:flex; align-items:center; justify-content:center; }
+  .item-top .info { flex:1; min-width:0; }
+  .item-top .info b { display:block; font-size:14px; font-weight:500; }
+  .item-top .info small { color:var(--gris); font-size:12px; }
+  .mas { flex:none; width:34px; height:34px; border-radius:50%; border:1.5px solid var(--verde); background:#fff; color:var(--verde); font-size:18px; font-weight:600; cursor:pointer; }
+  .mas.ya { background:var(--verde); color:#fff; cursor:default; }
+  /* Comunidad de proveedores */
+  .filtros { display:flex; gap:8px; }
+  .filtros .campo { flex:1; min-width:0; }
+  select.campo { background:#fff; }
+  .prov { display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--linea); border-radius:12px; padding:12px 14px; margin-top:10px; cursor:pointer; font-family:inherit; color:var(--tinta); }
+  .prov b { display:block; font-size:15px; font-weight:600; }
+  .prov small { display:block; color:var(--gris); font-size:12px; margin:2px 0 6px; }
+  .calif { font-size:13px; display:block; }
+  .prov .calif b { display:inline; font-size:13px; }
+  .estrellas { color:#e0a100; letter-spacing:1px; } .estrellas .vacias { color:#d5d8dd; }
+  .resumen-calif { display:flex; gap:18px; align-items:center; background:var(--fondo); border-radius:12px; padding:14px; margin:8px 0 12px; }
+  .resumen-calif .grande { font-size:34px; font-weight:700; text-align:center; min-width:80px; }
+  .resumen-calif .grande small { display:block; font-size:11px; font-weight:400; color:var(--gris); }
+  .barras { flex:1; }
+  .barra { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--gris); margin:2px 0; }
+  .barra i { flex:1; height:6px; background:#e4e6ea; border-radius:3px; overflow:hidden; }
+  .barra i b { display:block; height:100%; width:0; background:#e0a100; }
+  .selector-estrellas { display:flex; gap:6px; margin:4px 0 8px; }
+  .est { background:none; border:0; font-size:32px; color:#d5d8dd; cursor:pointer; padding:0 2px; line-height:1; }
+  .est.on { color:#e0a100; }
+  .campo.area { min-height:90px; resize:vertical; }
+  .opinion { border-bottom:1px solid var(--linea); padding:12px 0; }
+  .opinion .cab { display:flex; justify-content:space-between; gap:10px; }
+  .opinion p { margin:6px 0 2px; font-size:14px; line-height:1.45; white-space:pre-wrap; word-wrap:break-word; }
+  .mini { font-size:12px; padding:4px 0; }

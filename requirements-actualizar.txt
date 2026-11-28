@@ -1,3 +1,3 @@
-# Solo para actualizar los precios desde el servicio web del DANE (no las necesita el servidor web).
+# Ya incluidas en requirements.txt (la app se actualiza sola al arrancar). Se conserva por compatibilidad.
 zeep>=4.2,<5.0
 lxml>=5.0,<7.0

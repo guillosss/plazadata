@@ -11,19 +11,21 @@
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PlazaData">
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v=0.6.0">
 </head>
 <body>
 <div class="app">
-  <header><span class="logo">PlazaData</span><button class="accion" id="btnTitulo" aria-label="Editar mi canasta">Mi canasta ▾</button></header>
+  <header><span class="logo">PlazaData</span><span class="acciones"><button class="accion" id="btnTitulo" aria-label="Editar mi canasta">Mi canasta ▾</button><button class="accion cuenta" id="btnCuenta">Cuenta</button></span></header>
   <main id="contenido"><p class="vacio">Cargando…</p></main>
   <nav id="nav">
     <button data-vista="panel" class="act">Panel</button>
     <button data-vista="hist">Histórico</button>
+    <button data-vista="top">Top 10</button>
+    <button data-vista="proveedores">Proveedores</button>
     <button data-vista="alertas">Alertas</button>
   </nav>
 </div>
 
-<script src="/static/app.js" defer></script>
+<script src="/static/app.js?v=0.6.0" defer></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ from .domain import (CANASTA_DEFECTO, EVENTOS, MAX_PRODUCTOS_POR_CONSULTA, MERCA
                      obtener_mercado, unidad_de, variacion_pct)
 from .repositories import PreciosRepository, UsoRepository
 from .schemas import (ComentarioIn, ComentarioOut, ComparacionOut, EventoConteo, EventoIn, MercadoOut, PrecioMercado,
-                      PrecioOut, PuntoHistorico, ResumenUso, Salud, SemanaUso, UsuarioUso)
+                      PrecioOut, PuntoHistorico, ResumenUso, Salud, SemanaUso, TopItem, TopOut, UsuarioUso)
 
 UTC_COLOMBIA = timedelta(hours=-5)   # Colombia no tiene horario de verano
 
@@ -71,6 +71,39 @@ class PreciosService:
         return [PuntoHistorico(fecha=f, promedio=p, minimo=mn, maximo=mx)
                 for f, p, mn, mx in self._repo.historico(producto.strip(), m.patron, semanas)]
 
+    def top(self, mercado: str, criterio: str, limite: int = 10) -> TopOut:
+        """Top de la última semana publicada por el DANE en un mercado.
+
+        - ``economicos``: los de menor precio promedio por kilo. Solo se comparan productos en COP/kg
+          (aceites por litro y huevos por unidad no son comparables con un precio por kilo).
+        - ``bajaron``: los que más bajaron de precio frente a la semana anterior (en %, sirve para cualquier unidad).
+        Solo entran productos con dato en la última semana del mercado.
+        """
+        m = obtener_mercado(mercado)
+        ultima, _ = self._repo.resumen_mercado(m.patron)
+        candidatos: list[TopItem] = []
+        for nombre, filas in self._repo.ultimas_dos_de_mercado(m.patron).items():
+            fecha, minimo, maximo, promedio = filas[0]
+            if fecha != ultima:
+                continue
+            u = unidad_de(nombre)
+            anterior = filas[1][3] if len(filas) > 1 else None
+            var = variacion_pct(promedio, anterior)
+            if criterio == "economicos" and u.codigo != "kg":
+                continue
+            if criterio == "bajaron" and (var is None or var >= 0):
+                continue
+            candidatos.append(TopItem(posicion=0, producto=nombre, unidad=u.etiqueta, promedio=promedio, minimo=minimo,
+                                      maximo=maximo, promedio_anterior=anterior, variacion_pct=var))
+        if criterio == "economicos":
+            candidatos.sort(key=lambda x: (x.promedio, x.producto))
+            nota = "Precio promedio por kilo en la última semana publicada. Aceites (litro) y huevos (unidad) no se incluyen porque no son comparables por kilo."
+        else:
+            candidatos.sort(key=lambda x: (x.variacion_pct or 0, x.producto))
+            nota = "Mayor baja de precio promedio frente a la semana anterior."
+        items = [c.model_copy(update={"posicion": i}) for i, c in enumerate(candidatos[:limite], start=1)]
+        return TopOut(mercado=m.clave, criterio=criterio, fecha=ultima, nota=nota, items=items)
+
     def comparar(self, producto: str) -> ComparacionOut:
         """Compara el último promedio de la Plaza Minorista con el de la Central Mayorista (misma semana)."""
         nombre = producto.strip()
@@ -89,9 +122,11 @@ class PreciosService:
 class UsoService:
     """Medición de uso anónima: no recibe ni guarda nombre, correo, IP ni ubicación."""
 
-    def __init__(self, repo: UsoRepository, reloj: Callable[[], datetime] = ahora_utc) -> None:
+    def __init__(self, repo: UsoRepository, reloj: Callable[[], datetime] = ahora_utc,
+                 contar_cuentas: Optional[Callable[[], int]] = None) -> None:
         self._repo = repo
         self._reloj = reloj
+        self._contar_cuentas = contar_cuentas
 
     def registrar_evento(self, e: EventoIn) -> None:
         if e.evento not in EVENTOS:
@@ -130,6 +165,7 @@ class UsoService:
         fmt = "%Y-%m-%d %H:%M"
         return ResumenUso(
             usuarios_unicos=len(por_usuario),
+            cuentas_registradas=self._contar_cuentas() if self._contar_cuentas else 0,
             eventos_total=len(eventos),
             por_semana=[SemanaUso(semana_desde=k, usuarios=len(v["usuarios"]), aperturas=v["aperturas"]) for k, v in sorted(por_semana.items())],
             por_evento=[EventoConteo(evento=k, n=v) for k, v in sorted(por_evento.items(), key=lambda x: -x[1])],

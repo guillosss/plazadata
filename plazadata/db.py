@@ -5,7 +5,7 @@ Las tablas se declaran con SQLAlchemy Core, así el mismo esquema sirve para SQL
 from __future__ import annotations
 
 from sqlalchemy import (Column, Date, DateTime, ForeignKey, Index, Integer, MetaData, Numeric,
-                        PrimaryKeyConstraint, Table, Text, create_engine)
+                        PrimaryKeyConstraint, Table, Text, UniqueConstraint, create_engine)
 from sqlalchemy.engine import Engine
 
 metadata = MetaData()
@@ -49,6 +49,92 @@ comentario = Table(
     Column("pantalla", Text),
     Column("texto", Text, nullable=False),
     Column("creado_en", DateTime, nullable=False),
+)
+
+
+# ---------------------------------------------------------------- cuentas de usuario (multiusuario)
+usuario = Table(
+    "usuario", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("correo", Text, nullable=False, unique=True),          # siempre en minúsculas
+    Column("nombre_restaurante", Text),
+    Column("hash_clave", Text, nullable=False),                   # Argon2id; nunca la clave en texto plano
+    Column("mercado", Text, nullable=False, server_default="mayorista"),
+    Column("acepta_datos_en", DateTime, nullable=False),          # autorización de tratamiento de datos (Ley 1581 de 2012)
+    Column("creado_en", DateTime, nullable=False),
+    Column("ultimo_ingreso", DateTime),
+)
+sesion = Table(
+    "sesion", metadata,
+    # Se guarda la huella SHA-256 del token, no el token: si alguien lee la base, no puede suplantar sesiones.
+    Column("huella_token", Text, primary_key=True),
+    Column("usuario_id", Integer, ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False),
+    Column("creada_en", DateTime, nullable=False),
+    Column("expira_en", DateTime, nullable=False),
+    Index("ix_sesion_usuario", "usuario_id"),
+)
+canasta_item = Table(
+    "canasta_item", metadata,
+    Column("usuario_id", Integer, ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False),
+    Column("producto", Text, nullable=False),
+    Column("orden", Integer, nullable=False),
+    PrimaryKeyConstraint("usuario_id", "producto"),
+)
+alerta = Table(
+    "alerta", metadata,
+    Column("usuario_id", Integer, ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False),
+    Column("producto", Text, nullable=False),
+    Column("umbral", Numeric, nullable=False),
+    Column("activa", Integer, nullable=False),                    # 0/1: funciona igual en SQLite y PostgreSQL
+    PrimaryKeyConstraint("usuario_id", "producto"),
+)
+
+
+# ---------------------------------------------------------------- actualización automática desde el DANE
+actualizacion = Table(
+    "actualizacion", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("origen", Text, nullable=False),            # "arranque", "programada" o "manual"
+    Column("iniciada_en", DateTime, nullable=False),
+    Column("terminada_en", DateTime),
+    Column("estado", Text, nullable=False),            # "en_curso", "ok" o "error"
+    Column("filas", Integer),
+    Column("ultima_fecha", Date),                      # última semana disponible tras actualizar
+    Column("semanas_nuevas", Integer),
+    Column("mensaje", Text),                           # resumen del error (sin datos sensibles)
+)
+
+# ---------------------------------------------------------------- comunidad de proveedores
+proveedor = Table(
+    "proveedor", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("nombre", Text, nullable=False),
+    Column("nombre_clave", Text, nullable=False, unique=True),     # nombre normalizado: evita duplicados
+    Column("categoria", Text, nullable=False),
+    Column("zona", Text),                                          # plaza, barrio o municipio (opcional)
+    Column("creado_por", Integer),                                 # usuario que lo agregó (queda NULL si borra su cuenta)
+    Column("creado_en", DateTime, nullable=False),
+)
+resena = Table(
+    "resena", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("proveedor_id", Integer, ForeignKey("proveedor.id"), nullable=False),
+    Column("usuario_id", Integer, ForeignKey("usuario.id"), nullable=False),
+    Column("estrellas", Integer, nullable=False),                  # 1 a 5
+    Column("comentario", Text),
+    Column("creado_en", DateTime, nullable=False),
+    Column("actualizado_en", DateTime, nullable=False),
+    Column("oculta", Integer, nullable=False, server_default="0"),  # 1 = oculta por moderación
+    UniqueConstraint("proveedor_id", "usuario_id", name="uq_resena_restaurante"),   # una opinión por restaurante y proveedor
+    Index("ix_resena_proveedor", "proveedor_id"),
+)
+reporte_resena = Table(
+    "reporte_resena", metadata,
+    Column("resena_id", Integer, ForeignKey("resena.id"), nullable=False),
+    Column("usuario_id", Integer, ForeignKey("usuario.id"), nullable=False),
+    Column("motivo", Text, nullable=False),
+    Column("creado_en", DateTime, nullable=False),
+    PrimaryKeyConstraint("resena_id", "usuario_id"),
 )
 
 

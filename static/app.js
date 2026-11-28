@@ -14,7 +14,8 @@ const pct = (n) => n.toLocaleString("es-CO", { minimumFractionDigits: 1, maximum
 const fechaCorta = (iso) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 const mesCorto = (iso) => { const [, m, d] = iso.split("-"); return `${parseInt(d)} ${["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][parseInt(m) - 1]}`; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+// Si hay sesión iniciada, cada cambio de canasta, alertas o mercado también se guarda en la cuenta (ver «cuenta»).
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} if (CLAVES_CUENTA.includes(k)) programarSync(); };
 const leer = (k, def) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; } catch (e) { return def; } };
 // Lo guardado en el navegador se trata como entrada no confiable: se valida tipo, tamaño y rango antes de usarlo.
 const esTextoCorto = (v) => typeof v === "string" && v.length > 0 && v.length <= 200;
@@ -31,15 +32,19 @@ const leerCliente = () => { const v = leer("pd_cliente", null); return (typeof v
 const leerMercado = () => { const v = leer("pd_mercado", "mayorista"); return (typeof v === "string" && /^[a-z]{1,20}$/.test(v)) ? v : "mayorista"; };
 const nuevoId = () => (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
 
-// ---------------------------------------------------------------- estado (se guarda en este navegador, sin cuenta)
+// ---------------------------------------------------------------- estado (en este navegador y, con sesión, también en la cuenta)
+const CLAVES_CUENTA = ["pd_canasta", "pd_alertas", "pd_mercado"];
 const estado = {
   vista: "panel",
+  usuario: null,                   // perfil de la cuenta si hay sesión iniciada; null = uso sin cuenta
   mercado: leerMercado(),
   mercados: [],
   canasta: leerCanasta(),          // null = primera vez → se guía la elección de insumos
   alertas: leerAlertas(),            // { producto: { umbral: 5, activa: true } }
   cliente: leerCliente() || (() => { const id = nuevoId(); guardar("pd_cliente", id); return id; })(),
   producto: null, semanas: 12, precios: [], borrador: new Set(), sinConexion: false,
+  datos: null, avisoDatos: null, topCriterio: "economicos",
+  opciones: null, proveedorId: null, filtroProv: { q: "", categoria: "", orden: "mejor" },
 };
 estado.producto = (estado.canasta && estado.canasta[0]) || null;
 
@@ -108,7 +113,8 @@ function vistaCanasta() {
     <button class="btn suave" id="btnAgregar">+ Agregar a mi canasta</button>
     <button class="btn" id="btnListo"></button>
     ${inicio ? "" : '<button class="btn suave" id="btnVolver">Volver</button>'}
-    <p class="pie">Los precios son de la Central Mayorista y la Plaza Minorista de Medellín (DANE-SIPSA). Tu canasta se guarda solo en este dispositivo.</p>`;
+    ${inicio && !estado.usuario ? '<button class="enlace" id="btnYaTengo">¿Ya tienes cuenta? Inicia sesión</button>' : ""}
+    <p class="pie">Los precios son de la Central Mayorista y la Plaza Minorista de Medellín (DANE-SIPSA). ${estado.usuario ? "Tu canasta se guarda en tu cuenta." : "Tu canasta se guarda solo en este dispositivo."}</p>`;
   $("#contenido").innerHTML = h;
 
   const pintarExtras = () => {
@@ -152,6 +158,7 @@ function vistaCanasta() {
     ir("panel");
   });
   if (!inicio) $("#btnVolver").addEventListener("click", () => ir("panel"));
+  const ya = $("#btnYaTengo"); if (ya) ya.addEventListener("click", () => { modoCuenta = "ingresar"; ir("cuenta"); });
 }
 
 // ---------------------------------------------------------------- vista: panel
@@ -176,7 +183,7 @@ function vistaPanel() {
     <p class="pie">Precios en COP/kg, salvo donde se indica otra unidad. Toca un insumo para ver su histórico y compararlo entre mercados.</p>
     <button class="btn borde" id="btnEditar">Editar mi canasta</button>
     <button class="enlace" id="btnComentar">¿Qué le falta a esta herramienta? Cuéntanos</button>
-    <p class="pie">Medimos de forma anónima cómo se usa la aplicación para mejorarla. No guardamos tu nombre ni datos personales.</p>`;
+    <p class="pie">Medimos de forma anónima cómo se usa la aplicación para mejorarla. No guardamos tu nombre ni datos personales.</p>${lineaDatos()}`;
   $("#contenido").innerHTML = h;
   ligarSelectorMercado(async () => { await cargarPrecios(); vistaPanel(); });
   document.querySelectorAll("tr.fila").forEach((tr) => tr.addEventListener("click", () => { estado.producto = tr.dataset.producto; ir("hist"); }));
@@ -321,8 +328,425 @@ function abrirComentario(pantalla) {
   });
 }
 
+// ---------------------------------------------------------------- frescura de los datos: la app consulta al DANE al arrancar
+async function cargarEstadoDatos() {
+  try {
+    const r = await fetch("/api/datos/estado", { cache: "no-store" });
+    if (!r.ok) return;
+    const nuevo = await r.json(), antes = estado.datos && estado.datos.ultima_fecha_datos;
+    estado.datos = nuevo;
+    if (antes && nuevo.ultima_fecha_datos && nuevo.ultima_fecha_datos > antes) {     // llegaron semanas nuevas mientras se usaba
+      estado.avisoDatos = `Llegaron precios nuevos del DANE (semana del ${fechaCorta(nuevo.ultima_fecha_datos)}).`;
+      if (estado.vista === "panel" || estado.vista === "top") ir(estado.vista);
+    }
+    if (nuevo.actualizando) setTimeout(cargarEstadoDatos, 20000);       // se vuelve a mirar hasta que termine
+  } catch (e) {}
+}
+function lineaDatos() {
+  const d = estado.datos; if (!d) return "";
+  let t = d.ultima_fecha_datos ? `Datos del DANE hasta el ${fechaCorta(d.ultima_fecha_datos)}` : "";
+  if (d.actualizando) t += " · buscando datos nuevos del DANE…";
+  else if (d.ultimo_estado === "error") t += " · no se pudo consultar el DANE ahora; se muestran los últimos datos guardados";
+  const aviso = estado.avisoDatos ? `<div class="aviso">${esc(estado.avisoDatos)}</div>` : "";
+  estado.avisoDatos = null;
+  return aviso + (t ? `<p class="pie datos">${esc(t)}</p>` : "");
+}
+
+// ---------------------------------------------------------------- vista: Top 10 de la semana
+async function vistaTop() {
+  $("#contenido").innerHTML = '<p class="vacio">Cargando…</p>';
+  let d;
+  try { d = await api(`/api/precios/top?mercado=${encodeURIComponent(estado.mercado)}&criterio=${estado.topCriterio}`); }
+  catch (e) { $("#contenido").innerHTML = '<p class="vacio">No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.</p>'; return; }
+  const enCanasta = new Set(estado.canasta || []);
+  const crit = (c, t) => `<button class="chip ${estado.topCriterio === c ? "act" : ""}" data-crit="${c}">${t}</button>`;
+  let h = bannerConexion() + `<h1>Top 10 de la semana</h1>
+    <p class="sub">${esc(etiquetaMercado())} · SIPSA-DANE${d.fecha ? " · semana que termina el " + fechaCorta(d.fecha) : ""}</p>
+    <div class="seg" role="group" aria-label="Criterio">${crit("economicos", "Más económicos")}${crit("bajaron", "Más bajaron")}</div>
+    ${selectorMercado()}
+    <p class="sub">${esc(d.nota)} Úsalo para pensar el menú de la semana con lo que está más barato.</p><ol class="top">`;
+  d.items.forEach((i) => {
+    const ya = enCanasta.has(i.producto);
+    h += `<li class="item-top" data-producto="${esc(i.producto)}"><span class="pos">${i.posicion}</span>
+      <span class="info"><b>${esc(i.producto)}</b><small>${cop(i.promedio)} ${esc(i.unidad.replace("COP/", "por "))} · ${tendencia(i)}</small></span>
+      <button class="mas ${ya ? "ya" : ""}" data-agregar="${esc(i.producto)}" ${ya ? "disabled" : ""} aria-label="${ya ? "Ya está en tu canasta" : "Agregar " + esc(i.producto) + " a mi canasta"}">${ya ? "✓" : "+"}</button></li>`;
+  });
+  h += `</ol>${d.items.length ? "" : '<p class="vacio">No hay productos para mostrar esta semana.</p>'}
+    <p class="pie">Toca un producto para ver su histórico. Con «+» lo agregas a tu canasta.</p>${lineaDatos()}`;
+  $("#contenido").innerHTML = h;
+  registrar("ver_top", estado.topCriterio);
+  document.querySelectorAll("[data-crit]").forEach((b) => b.addEventListener("click", () => { estado.topCriterio = b.dataset.crit; vistaTop(); }));
+  ligarSelectorMercado(() => vistaTop());
+  document.querySelectorAll(".item-top").forEach((li) => li.addEventListener("click", (e) => {
+    if (e.target.closest("[data-agregar]")) return;
+    estado.producto = li.dataset.producto; ir("hist");
+  }));
+  document.querySelectorAll("[data-agregar]").forEach((b) => b.addEventListener("click", () => {
+    const n = b.dataset.agregar;
+    if (!estado.canasta) estado.canasta = [];
+    if (estado.canasta.includes(n) || estado.canasta.length >= 40) return;
+    estado.canasta = [...estado.canasta, n]; guardar("pd_canasta", estado.canasta); registrar("agregar_insumo", n);
+    b.textContent = "✓"; b.classList.add("ya"); b.disabled = true;
+  }));
+}
+
+// ---------------------------------------------------------------- vista: comunidad de proveedores
+const AVISO_COMUNIDAD = "Las calificaciones y los comentarios son opiniones de cada restaurante, que responde por lo que publica. PlazaData no los verifica ni los respalda.";
+const estrellas = (n) => { const r = Math.round(n || 0); return `<span class="estrellas" aria-label="${r} de 5 estrellas">${"★".repeat(r)}<span class="vacias">${"☆".repeat(5 - r)}</span></span>`; };
+const promedioTxt = (p) => p.promedio === null || p.promedio === undefined ? '<span class="tenue">Sin opiniones</span>'
+  : `${estrellas(p.promedio)} <b>${p.promedio.toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</b> <span class="tenue">(${p.resenas})</span>`;
+
+async function comunidadApi(metodo, ruta, cuerpo) {
+  const op = { method: metodo, headers: { "X-PlazaData": "1" }, credentials: "same-origin" };
+  if (cuerpo !== undefined) { op.headers["Content-Type"] = "application/json"; op.body = JSON.stringify(cuerpo); }
+  const r = await fetch("/api/comunidad/" + ruta, op);
+  let datos = null;
+  if (r.status !== 204) { try { datos = await r.json(); } catch (e) {} }
+  return { ok: r.ok, status: r.status, datos };
+}
+async function cargarOpciones() {
+  if (estado.opciones) return estado.opciones;
+  try { estado.opciones = await (await fetch("/api/comunidad/opciones")).json(); }
+  catch (e) { estado.opciones = { categorias: [], motivos: [] }; }
+  return estado.opciones;
+}
+function mensajeComunidad(r, def) {
+  if (r.status === 401) return "Inicia sesión para participar.";
+  if (r.status === 429) return "Hiciste muchos cambios seguidos. Espera un rato e inténtalo de nuevo.";
+  const d = r.datos || {};
+  if (d.detail && typeof d.detail === "object" && d.detail.mensaje) return d.detail.mensaje;
+  return mensajeError(r, def);
+}
+
+async function vistaProveedores() {
+  const op = await cargarOpciones(), f = estado.filtroProv;
+  $("#contenido").innerHTML = `<h1>Proveedores</h1>
+    <p class="sub">Comunidad de restaurantes: califica a tus proveedores y descubre cuáles cumplen y tienen buenos precios.</p>
+    <div class="aviso ambar">${esc(AVISO_COMUNIDAD)}</div>
+    <input class="campo" id="pBuscar" placeholder="Buscar proveedor" value="${esc(f.q)}" maxlength="60" aria-label="Buscar proveedor">
+    <div class="filtros">
+      <select class="campo" id="pCategoria" aria-label="Categoría"><option value="">Todas las categorías</option>
+        ${op.categorias.map((c) => `<option value="${esc(c.clave)}" ${f.categoria === c.clave ? "selected" : ""}>${esc(c.etiqueta)}</option>`).join("")}</select>
+      <select class="campo" id="pOrden" aria-label="Ordenar">
+        ${[["mejor", "Mejor calificados"], ["mas_resenas", "Más opiniones"], ["recientes", "Recién agregados"], ["nombre", "Nombre"]]
+          .map(([k, t]) => `<option value="${k}" ${f.orden === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+    </div>
+    <div id="pLista"><p class="vacio">Cargando…</p></div>
+    ${estado.usuario ? '<button class="btn borde" id="pAgregar">+ Agregar un proveedor</button>'
+      : '<button class="btn suave" id="pEntrar">Inicia sesión para opinar o agregar proveedores</button>'}`;
+  registrar("ver_proveedores");
+  const pintar = async () => {
+    const qs = new URLSearchParams({ q: f.q, orden: f.orden }); if (f.categoria) qs.set("categoria", f.categoria);
+    let lista = [];
+    try { const r = await fetch("/api/comunidad/proveedores?" + qs.toString()); if (!r.ok) throw new Error(); lista = await r.json(); }
+    catch (e) { $("#pLista").innerHTML = '<p class="vacio">No se pudo cargar la comunidad. Revisa tu conexión.</p>'; return; }
+    $("#pLista").innerHTML = lista.length ? lista.map((p) => `<button class="prov" data-id="${p.id}">
+        <b>${esc(p.nombre)}</b><small>${esc(p.categoria_etiqueta)}${p.zona ? " · " + esc(p.zona) : ""}</small>
+        <span class="calif">${promedioTxt(p)}</span></button>`).join("")
+      : `<p class="vacio">${f.q || f.categoria ? "No encontramos proveedores con ese filtro." : "Todavía no hay proveedores. ¡Agrega el primero!"}</p>`;
+    document.querySelectorAll(".prov").forEach((b) => b.addEventListener("click", () => { estado.proveedorId = parseInt(b.dataset.id); ir("proveedor"); }));
+  };
+  let espera = null;
+  $("#pBuscar").addEventListener("input", (e) => { f.q = e.target.value.trim(); clearTimeout(espera); espera = setTimeout(pintar, 300); });
+  $("#pCategoria").addEventListener("change", (e) => { f.categoria = e.target.value; pintar(); });
+  $("#pOrden").addEventListener("change", (e) => { f.orden = e.target.value; pintar(); });
+  const ag = $("#pAgregar"); if (ag) ag.addEventListener("click", formularioProveedor);
+  const en = $("#pEntrar"); if (en) en.addEventListener("click", () => { modoCuenta = "ingresar"; ir("cuenta"); });
+  pintar();
+}
+
+async function formularioProveedor() {
+  const op = await cargarOpciones();
+  if (!estado.usuario.nombre_restaurante) { pedirNombreRestaurante(formularioProveedor); return; }
+  $("#contenido").innerHTML = `<h1>Agregar proveedor</h1>
+    <p class="sub">Antes de agregarlo, búscalo en la lista: si ya está, deja tu opinión ahí.</p>
+    <form id="fProv" novalidate>
+      <label class="etiqueta">Nombre del proveedor<input class="campo" id="fpNombre" maxlength="80" autocomplete="off"></label>
+      <label class="etiqueta">Categoría<select class="campo" id="fpCategoria">
+        ${op.categorias.map((c) => `<option value="${esc(c.clave)}">${esc(c.etiqueta)}</option>`).join("")}</select></label>
+      <label class="etiqueta">Dónde vende (opcional)<input class="campo" id="fpZona" maxlength="80" placeholder="Ej.: Central Mayorista, bodega 12"></label>
+      <p class="pie">No publiques teléfonos ni datos personales de nadie.</p>
+      <button class="btn" type="submit">Agregar</button>
+      <button class="btn suave" type="button" id="fpCancelar">Cancelar</button>
+      <p class="error" id="fpError" role="alert"></p>
+    </form>`;
+  $("#fpCancelar").addEventListener("click", () => ir("proveedores"));
+  $("#fProv").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nombre = $("#fpNombre").value.trim(), err = $("#fpError");
+    if (nombre.length < 2) { err.textContent = "Escribe el nombre del proveedor."; return; }
+    let r = null;
+    try { r = await comunidadApi("POST", "proveedores", { nombre, categoria: $("#fpCategoria").value, zona: $("#fpZona").value.trim() || null }); } catch (x) {}
+    if (!r) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+    if (r.status === 409 && r.datos && r.datos.detail && r.datos.detail.proveedor_id) {    // ya existía: se abre el existente
+      estado.proveedorId = r.datos.detail.proveedor_id; ir("proveedor", "Ese proveedor ya estaba en la comunidad: deja aquí tu opinión."); return;
+    }
+    if (!r.ok) { err.textContent = mensajeComunidad(r, "No se pudo agregar."); return; }
+    registrar("crear_proveedor", r.datos.categoria);
+    estado.proveedorId = r.datos.id; ir("proveedor", "Proveedor agregado. Ahora cuéntales a otros restaurantes cómo te ha ido.");
+  });
+}
+
+function pedirNombreRestaurante(despues) {
+  $("#contenido").innerHTML = `<h1>Nombre de tu restaurante</h1>
+    <p class="sub">Tus opiniones aparecen con el nombre de tu restaurante: así los demás saben quién opina.</p>
+    <form id="fNombreRest" novalidate>
+      <label class="etiqueta">Nombre del restaurante<input class="campo" id="fnNombre" maxlength="80" autocomplete="organization"></label>
+      <button class="btn" type="submit">Guardar y continuar</button>
+      <button class="btn suave" type="button" id="fnCancelar">Cancelar</button>
+      <p class="error" id="fnError" role="alert"></p>
+    </form>`;
+  $("#fnCancelar").addEventListener("click", () => ir("proveedores"));
+  $("#fNombreRest").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const n = $("#fnNombre").value.trim();
+    if (n.length < 2) { $("#fnError").textContent = "Escribe el nombre del restaurante."; return; }
+    let r = null; try { r = await cuentaApi("PUT", "perfil", { nombre_restaurante: n }); } catch (x) {}
+    if (!r || !r.ok) { $("#fnError").textContent = r ? mensajeError(r, "No se pudo guardar.") : "Sin conexión."; return; }
+    estado.usuario = r.datos; pintarBotonCuenta(); despues();
+  });
+}
+
+async function vistaProveedor(aviso) {
+  $("#contenido").innerHTML = '<p class="vacio">Cargando…</p>';
+  const r = await comunidadApi("GET", "proveedores/" + encodeURIComponent(estado.proveedorId)).catch(() => null);
+  if (!r || !r.ok) { $("#contenido").innerHTML = '<p class="vacio">No se pudo cargar el proveedor.</p><button class="btn suave" id="volverProv">Volver</button>';
+    $("#volverProv").addEventListener("click", () => ir("proveedores")); return; }
+  const d = r.datos, p = d.proveedor, mia = d.resenas.find((x) => x.es_mia);
+  const total = Object.values(d.distribucion).reduce((a, b) => a + b, 0) || 1;
+  let h = `<button class="enlace" id="volverProv">← Proveedores</button>
+    ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ""}
+    <h1>${esc(p.nombre)}</h1><p class="sub">${esc(p.categoria_etiqueta)}${p.zona ? " · " + esc(p.zona) : ""}</p>
+    <div class="resumen-calif"><div class="grande">${p.promedio === undefined || p.promedio === null ? "–" : p.promedio.toLocaleString("es-CO", { minimumFractionDigits: 1 })}
+      <small>${p.resenas} ${p.resenas === 1 ? "opinión" : "opiniones"}</small></div>
+      <div class="barras">${["5", "4", "3", "2", "1"].map((e) => [e, d.distribucion[e] || 0]).map(([e, n]) => `<div class="barra"><span>${e}★</span><i><b data-w="${Math.round(n / total * 100)}"></b></i><span>${n}</span></div>`).join("")}</div></div>
+    <div class="aviso ambar">${esc(d.aviso)}</div>
+    <h2>${mia ? "Tu opinión" : "Califica a este proveedor"}</h2>`;
+  if (!estado.usuario) h += '<button class="btn suave" id="pvEntrar">Inicia sesión para opinar</button>';
+  else {
+    const e0 = mia ? mia.estrellas : 0;
+    h += `${mia && mia.oculta ? '<div class="aviso alerta">Tu opinión está oculta mientras se revisan reportes de otros restaurantes. Si la editas, vuelve a publicarse.</div>' : ""}
+      <form id="fResena" novalidate>
+        <div class="selector-estrellas" role="radiogroup" aria-label="Calificación">${[1, 2, 3, 4, 5].map((n) =>
+          `<button type="button" class="est ${n <= e0 ? "on" : ""}" data-est="${n}" role="radio" aria-checked="${n === e0}" aria-label="${n} estrella${n > 1 ? "s" : ""}">★</button>`).join("")}</div>
+        <textarea class="campo area" id="frComentario" maxlength="600" placeholder="¿Cómo te ha ido? Precio, calidad, cumplimiento, trato… (opcional)">${mia && mia.comentario ? esc(mia.comentario) : ""}</textarea>
+        <p class="pie">Publicas como <b>${esc(estado.usuario.nombre_restaurante || "tu restaurante")}</b>. Opina sobre tu experiencia; no publiques datos personales ni insultos.</p>
+        <button class="btn" type="submit">${mia ? "Actualizar mi opinión" : "Publicar opinión"}</button>
+        ${mia ? '<button class="btn suave" type="button" id="frBorrar">Borrar mi opinión</button>' : ""}
+        <p class="error" id="frError" role="alert"></p>
+      </form>`;
+  }
+  const otras = d.resenas.filter((x) => !x.es_mia);
+  h += `<h2>Opiniones de otros restaurantes (${otras.length})</h2>`;
+  h += otras.length ? otras.map((x) => `<div class="opinion"><div class="cab"><b>${esc(x.autor)}</b>${estrellas(x.estrellas)}</div>
+      <small class="tenue">${fechaCorta(x.fecha)}${x.editada ? " · editada" : ""}</small>
+      ${x.comentario ? `<p>${esc(x.comentario)}</p>` : ""}
+      ${estado.usuario ? (x.reportada_por_mi ? '<span class="tenue mini">Reportaste esta opinión</span>' : `<button class="enlace mini" data-reportar="${x.id}">Reportar</button>`) : ""}</div>`).join("")
+    : '<p class="vacio">Aún no hay opiniones de otros restaurantes.</p>';
+  $("#contenido").innerHTML = h;
+  document.querySelectorAll("[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });   // sin estilos en línea (CSP)
+  registrar("ver_proveedor");
+  $("#volverProv").addEventListener("click", () => ir("proveedores"));
+  const ent = $("#pvEntrar"); if (ent) ent.addEventListener("click", () => { modoCuenta = "ingresar"; ir("cuenta"); });
+  document.querySelectorAll("[data-reportar]").forEach((b) => b.addEventListener("click", () => abrirReporte(parseInt(b.dataset.reportar))));
+  const form = $("#fResena"); if (!form) return;
+  let elegidas = mia ? mia.estrellas : 0;
+  document.querySelectorAll(".est").forEach((b) => b.addEventListener("click", () => {
+    elegidas = parseInt(b.dataset.est);
+    document.querySelectorAll(".est").forEach((x) => { const n = parseInt(x.dataset.est); x.classList.toggle("on", n <= elegidas); x.setAttribute("aria-checked", String(n === elegidas)); });
+  }));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#frError");
+    if (!estado.usuario.nombre_restaurante) { pedirNombreRestaurante(() => ir("proveedor")); return; }
+    if (!elegidas) { err.textContent = "Elige de 1 a 5 estrellas."; return; }
+    let r2 = null;
+    try { r2 = await comunidadApi("PUT", `proveedores/${estado.proveedorId}/mi-resena`, { estrellas: elegidas, comentario: $("#frComentario").value.trim() || null }); } catch (x) {}
+    if (!r2) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+    if (!r2.ok) { err.textContent = mensajeComunidad(r2, "No se pudo publicar."); return; }
+    registrar("publicar_resena", String(elegidas));
+    vistaProveedor("¡Gracias! Tu opinión ayuda a otros restaurantes.");
+  });
+  const borrar = $("#frBorrar");
+  if (borrar) borrar.addEventListener("click", async () => {
+    if (!confirm("¿Borrar tu opinión sobre este proveedor?")) return;
+    const r3 = await comunidadApi("DELETE", `proveedores/${estado.proveedorId}/mi-resena`).catch(() => null);
+    if (r3 && r3.ok) vistaProveedor("Tu opinión fue borrada."); else $("#frError").textContent = "No se pudo borrar.";
+  });
+}
+
+async function abrirReporte(resenaId) {
+  const op = await cargarOpciones();
+  const velo = document.createElement("div"); velo.className = "velo"; velo.setAttribute("role", "dialog"); velo.setAttribute("aria-modal", "true");
+  velo.innerHTML = `<div class="hoja"><h3>Reportar opinión</h3>
+    <p class="sub">Si varios restaurantes la reportan, se oculta hasta que la revisemos.</p>
+    ${op.motivos.map((m, i) => `<label class="check"><input type="radio" name="motivo" value="${esc(m.clave)}" ${i === 0 ? "checked" : ""}><span>${esc(m.etiqueta)}</span></label>`).join("")}
+    <div class="fila-btn"><button class="btn suave" id="rCancelar">Cancelar</button><button class="btn" id="rEnviar">Reportar</button></div></div>`;
+  document.body.appendChild(velo);
+  const cerrar = () => velo.remove();
+  velo.addEventListener("click", (e) => { if (e.target === velo) cerrar(); });
+  $("#rCancelar").addEventListener("click", cerrar);
+  $("#rEnviar").addEventListener("click", async () => {
+    const motivo = (velo.querySelector("input[name=motivo]:checked") || {}).value;
+    const r = await comunidadApi("POST", `resenas/${resenaId}/reportar`, { motivo }).catch(() => null);
+    cerrar();
+    if (r && r.ok) { registrar("reportar_resena", motivo); vistaProveedor("Gracias por avisar. Revisaremos esa opinión."); }
+    else alert(r ? mensajeComunidad(r, "No se pudo reportar.") : "Sin conexión.");
+  });
+}
+
+
+// ---------------------------------------------------------------- cuenta (opcional): cada usuario tiene su canasta y sus alertas
+// La sesión vive en una cookie HttpOnly que este código no puede leer. Las escrituras llevan la cabecera X-PlazaData (anti-CSRF).
+let temporizadorSync = null, aplicandoServidor = false, modoCuenta = "ingresar";
+
+async function cuentaApi(metodo, ruta, cuerpo) {
+  const op = { method: metodo, headers: { "X-PlazaData": "1" }, credentials: "same-origin" };
+  if (cuerpo !== undefined) { op.headers["Content-Type"] = "application/json"; op.body = JSON.stringify(cuerpo); }
+  const r = await fetch("/api/cuenta/" + ruta, op);
+  let datos = null;
+  if (r.status !== 204) { try { datos = await r.json(); } catch (e) {} }
+  return { ok: r.ok, status: r.status, datos };
+}
+function mensajeError(res, def) {
+  if (res.status === 429) return "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
+  const d = res.datos || {};
+  if (d.errores && d.errores.length) {
+    const e = d.errores[0];
+    if (e.campo === "correo") return "Escribe un correo válido.";
+    return String(e.mensaje || def).replace(/^Value error, /, "");
+  }
+  return typeof d.detail === "string" ? d.detail : def;
+}
+
+const prefsActuales = () => ({ mercado: estado.mercado, canasta: estado.canasta || [], alertas: estado.alertas });
+function programarSync() {
+  if (!estado.usuario || aplicandoServidor) return;
+  clearTimeout(temporizadorSync);
+  temporizadorSync = setTimeout(subirPreferencias, 400);      // agrupa cambios seguidos en un solo envío
+}
+async function subirPreferencias() {
+  if (!estado.usuario) return;
+  try {
+    const r = await cuentaApi("PUT", "preferencias", prefsActuales());
+    if (r.status === 401) estado.usuario = null;              // la sesión venció: se sigue usando el dispositivo
+  } catch (e) {}                                               // sin conexión: queda en el dispositivo y se sube en el próximo cambio
+}
+function aplicarPreferencias(p) {
+  aplicandoServidor = true;
+  estado.mercado = estado.mercados.some((m) => m.clave === p.mercado) ? p.mercado : ((estado.mercados[0] || {}).clave || "mayorista");
+  estado.canasta = p.canasta.length ? p.canasta.filter(esTextoCorto).slice(0, 40) : null;
+  estado.alertas = {};
+  Object.keys(p.alertas || {}).slice(0, 60).forEach((k) => {
+    if (esTextoCorto(k)) estado.alertas[k] = { umbral: umbralValido(p.alertas[k].umbral), activa: p.alertas[k].activa === true };
+  });
+  guardar("pd_mercado", estado.mercado); guardar("pd_canasta", estado.canasta); guardar("pd_alertas", estado.alertas);
+  aplicandoServidor = false;
+  estado.producto = (estado.canasta && estado.canasta[0]) || null;
+}
+// Al entrar: si la cuenta aún no tiene canasta, se sube la de este dispositivo; si ya tiene, manda la de la cuenta.
+async function sincronizarAlEntrar() {
+  const r = await cuentaApi("GET", "preferencias");
+  if (!r.ok || !r.datos) return;
+  if (!r.datos.canasta.length && estado.canasta && estado.canasta.length) await subirPreferencias();
+  else aplicarPreferencias(r.datos);
+}
+// Al salir se borran del dispositivo la canasta y las alertas, para que la siguiente persona no vea las de otra.
+function limpiarDatosLocales() {
+  clearTimeout(temporizadorSync);
+  CLAVES_CUENTA.forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+  estado.canasta = null; estado.alertas = {}; estado.producto = null; estado.precios = []; estado.borrador = new Set();
+}
+async function cerrarSesion() {
+  try { await cuentaApi("POST", "salir"); } catch (e) {}
+  registrar("cerrar_sesion");
+  limpiarDatosLocales(); estado.usuario = null; modoCuenta = "ingresar"; pintarBotonCuenta();
+  ir("cuenta", "Cerraste sesión. Tu canasta sigue guardada en tu cuenta.");
+}
+
+function vistaCuenta(aviso) {
+  const banner = aviso ? `<div class="aviso">${esc(aviso)}</div>` : "";
+  if (estado.usuario) {
+    const u = estado.usuario;
+    $("#contenido").innerHTML = `<h1>Mi cuenta</h1>${banner}
+      <div class="perfil"><b>${esc(u.nombre_restaurante || "Mi restaurante")}</b><span>${esc(u.correo)}</span></div>
+      <p class="sub">Tu canasta, tus alertas y el mercado elegido se guardan en tu cuenta. Entra con el mismo correo desde otro celular o computador y los verás iguales.</p>
+      <form id="formPerfil" novalidate>
+        <label class="etiqueta">Nombre del restaurante (aparece en tus opiniones de proveedores)<input class="campo" id="pfNombre" maxlength="80" value="${esc(u.nombre_restaurante || "")}" autocomplete="organization"></label>
+        <button class="btn suave" type="submit">Guardar nombre</button>
+        <p class="error" id="pfMsg" role="status"></p>
+      </form>
+      <button class="btn suave" id="btnSalir">Cerrar sesión</button>
+      <h2>Eliminar mi cuenta</h2>
+      <p class="sub">Borra del servidor tu cuenta, tu canasta y tus alertas. No se puede deshacer.</p>
+      <form id="formEliminar" novalidate>
+        <label class="etiqueta">Escribe tu contraseña para confirmar<input class="campo" type="password" id="clEliminar" autocomplete="current-password" maxlength="128"></label>
+        <button class="btn peligro" type="submit">Eliminar mi cuenta</button>
+        <p class="error" id="errEliminar" role="alert"></p>
+      </form>`;
+    $("#btnSalir").addEventListener("click", cerrarSesion);
+    $("#formPerfil").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const n = $("#pfNombre").value.trim();
+      if (n.length < 2) { $("#pfMsg").textContent = "Escribe el nombre del restaurante."; return; }
+      let r = null; try { r = await cuentaApi("PUT", "perfil", { nombre_restaurante: n }); } catch (x) {}
+      if (!r || !r.ok) { $("#pfMsg").textContent = r ? mensajeError(r, "No se pudo guardar.") : "Sin conexión."; return; }
+      estado.usuario = r.datos; pintarBotonCuenta(); vistaCuenta("Nombre guardado.");
+    });
+    $("#formEliminar").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const clave = $("#clEliminar").value, err = $("#errEliminar");
+      if (!clave) { err.textContent = "Escribe tu contraseña."; return; }
+      if (!confirm("¿Seguro? Se borrarán tu cuenta, tu canasta y tus alertas.")) return;
+      let r = null; try { r = await cuentaApi("POST", "eliminar", { clave }); } catch (x) {}
+      if (!r) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+      if (!r.ok) { err.textContent = mensajeError(r, "No se pudo eliminar la cuenta."); return; }
+      limpiarDatosLocales(); estado.usuario = null; pintarBotonCuenta();
+      vistaCuenta("Tu cuenta y tus datos fueron eliminados.");
+    });
+    return;
+  }
+  const reg = modoCuenta === "registro";
+  $("#contenido").innerHTML = `<h1>${reg ? "Crear cuenta" : "Iniciar sesión"}</h1>${banner}
+    <p class="sub">Con una cuenta, tu canasta y tus alertas te siguen a cualquier dispositivo, y cada persona del restaurante puede tener la suya. Sin cuenta, la app funciona igual y guarda todo solo en este dispositivo.</p>
+    <div class="seg" role="group" aria-label="Opción de cuenta">
+      <button class="chip ${reg ? "" : "act"}" data-modo="ingresar">Ingresar</button>
+      <button class="chip ${reg ? "act" : ""}" data-modo="registro">Crear cuenta</button>
+    </div>
+    <form id="formCuenta" novalidate>
+      ${reg ? '<label class="etiqueta">Nombre del restaurante (opcional)<input class="campo" id="fNombre" maxlength="80" autocomplete="organization"></label>' : ""}
+      <label class="etiqueta">Correo<input class="campo" type="email" id="fCorreo" maxlength="254" autocomplete="email"></label>
+      <label class="etiqueta">Contraseña${reg ? " (mínimo 10 caracteres)" : ""}<input class="campo" type="password" id="fClave" maxlength="128" autocomplete="${reg ? "new-password" : "current-password"}"></label>
+      ${reg ? '<label class="check"><input type="checkbox" id="fAcepta"><span>Autorizo a PlazaData a tratar mi correo y el nombre de mi restaurante solo para gestionar mi cuenta, conforme a la Ley 1581 de 2012. Puedo eliminar mi cuenta cuando quiera.</span></label>' : ""}
+      <button class="btn" type="submit" id="fEnviar">${reg ? "Crear cuenta" : "Ingresar"}</button>
+      <p class="error" id="fError" role="alert"></p>
+    </form>`;
+  document.querySelectorAll("[data-modo]").forEach((b) => b.addEventListener("click", () => { modoCuenta = b.dataset.modo; vistaCuenta(); }));
+  $("#formCuenta").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#fError"); err.textContent = "";
+    const correo = $("#fCorreo").value.trim(), clave = $("#fClave").value;
+    if (!correo || !clave) { err.textContent = "Escribe tu correo y tu contraseña."; return; }
+    let cuerpo = { correo, clave };
+    if (reg) {
+      if (clave.length < 10) { err.textContent = "La contraseña debe tener al menos 10 caracteres."; return; }
+      if (!$("#fAcepta").checked) { err.textContent = "Debes autorizar el tratamiento de datos para crear la cuenta."; return; }
+      cuerpo = { ...cuerpo, nombre_restaurante: $("#fNombre").value.trim() || null, acepta_datos: true };
+    }
+    $("#fEnviar").disabled = true;
+    let r = null; try { r = await cuentaApi("POST", reg ? "registro" : "ingresar", cuerpo); } catch (x) {}
+    $("#fEnviar").disabled = false;
+    if (!r) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+    if (!r.ok) { err.textContent = mensajeError(r, "No se pudo completar. Inténtalo de nuevo."); return; }
+    estado.usuario = r.datos; pintarBotonCuenta();
+    registrar(reg ? "crear_cuenta" : "iniciar_sesion");
+    try { await sincronizarAlEntrar(); } catch (x) {}
+    ir(estado.canasta === null ? "canasta" : "panel");
+  });
+}
+
 // ---------------------------------------------------------------- navegación
-async function ir(vista) {
+async function ir(vista, aviso) {
   estado.vista = vista;
   const primeraVez = vista === "canasta" && estado.canasta === null;
   $("#nav").classList.toggle("oculto", primeraVez);
@@ -334,19 +758,36 @@ async function ir(vista) {
     catch (e) { $("#contenido").innerHTML = '<p class="vacio">No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.</p>'; }
   }
   else if (vista === "hist") vistaHist();
+  else if (vista === "top") vistaTop();
+  else if (vista === "proveedores") vistaProveedores();
+  else if (vista === "proveedor") vistaProveedor(aviso);
+  else if (vista === "cuenta") vistaCuenta(aviso);
   else vistaAlertas();
+  $("#btnCuenta").classList.toggle("act", vista === "cuenta");
+  if (vista === "proveedor") document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("act", b.dataset.vista === "proveedores"));
+}
+function pintarBotonCuenta() {
+  const u = estado.usuario;
+  $("#btnCuenta").textContent = u ? (u.nombre_restaurante || "Mi cuenta").slice(0, 18) : "Ingresar";
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => ir(b.dataset.vista)));
 $("#btnTitulo").addEventListener("click", () => ir("canasta"));
+$("#btnCuenta").addEventListener("click", () => ir("cuenta"));
 
 async function iniciar() {
   try { estado.mercados = await api("/api/mercados"); } catch (e) { estado.mercados = [{ clave: "mayorista", etiqueta: "Central Mayorista" }]; }
   if (!estado.mercados.length) estado.mercados = [{ clave: "mayorista", etiqueta: "Central Mayorista" }];
   if (!estado.mercados.some((m) => m.clave === estado.mercado)) estado.mercado = estado.mercados[0].clave;
+  try {                                                        // ¿hay una sesión abierta? Entonces manda la canasta de la cuenta
+    const r = await cuentaApi("GET", "yo");
+    if (r.ok) { estado.usuario = r.datos; await sincronizarAlEntrar(); }
+  } catch (e) {}
+  pintarBotonCuenta();
+  cargarEstadoDatos();
   registrar("abrir_app");
   ir(estado.canasta === null ? "canasta" : "panel");
 }
 // Al perder o recuperar la conexión se vuelve a pintar la pantalla (salvo mientras se edita la canasta).
-["online", "offline"].forEach((ev) => window.addEventListener(ev, () => { if (estado.vista !== "canasta") ir(estado.vista); }));
+["online", "offline"].forEach((ev) => window.addEventListener(ev, () => { if (["panel", "hist", "top", "alertas"].includes(estado.vista)) ir(estado.vista); }));
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 iniciar();
