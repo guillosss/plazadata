@@ -357,3 +357,42 @@ def test_el_transporte_de_zeep_usa_la_url_segura(monkeypatch):
     with pytest.raises(RuntimeError):
         dane._llamada_soap(dane.URL_SERVICIO, dane.BINDING, 5, 5)
     assert pedidas == ["https://appweb.dane.gov.co/sipsaWS/SrvSipsaUpraBeanService?xsd=1"]
+
+
+# ================================================================= Top 10 por categoría
+from plazadata.domain import CATEGORIAS_ALIMENTO, categoria_de
+
+
+def test_todos_los_productos_del_dane_tienen_categoria():
+    nombres = pd.read_csv("datos/sipsa_medellin.csv")["ARTÍCULO"].unique()
+    sin = [n for n in nombres if categoria_de(n) == "otros"]
+    assert not sin, sin
+
+
+@pytest.mark.parametrize("nombre,esperada", [
+    ("Repollo blanco", "verduras"), ("Pechuga de pollo", "pollo_huevos"), ("Papaya Maradol", "frutas"), ("Papa capira", "tuberculos"),
+    ("Fríjol enlatado", "despensa"), ("Fríjol cargamanto rojo", "granos"), ("Tomate de árbol", "frutas"), ("Tomate chonto regional", "verduras"),
+    ("Carne de res, lomo fino", "carnes"), ("Tilapia roja entera congelada", "pescados"), ("Queso campesino", "lacteos"),
+    ("Producto nuevo raro", "otros"),
+])
+def test_categoria_de(nombre, esperada):
+    assert categoria_de(nombre) == esperada
+
+
+@pytest.mark.parametrize("categoria", ["frutas", "carnes", "pescados", "verduras"])
+def test_top_por_categoria(cliente, categoria):
+    for criterio in ("economicos", "bajaron"):
+        r = cliente.get("/api/precios/top", params={"criterio": criterio, "categoria": categoria}).json()
+        assert r["categoria"] == categoria
+        assert all(i["categoria"] == categoria and i["categoria_etiqueta"] == CATEGORIAS_ALIMENTO[categoria] for i in r["items"])
+    assert len(cliente.get("/api/precios/top", params={"categoria": categoria}).json()["items"]) > 0
+
+
+def test_top_categoria_invalida(cliente):
+    assert cliente.get("/api/precios/top", params={"categoria": "juguetes"}).status_code == 400
+    assert cliente.get("/api/precios/top", params={"categoria": "' OR 1=1"}).status_code == 422
+
+
+def test_lista_de_categorias(cliente):
+    claves = [c["clave"] for c in cliente.get("/api/precios/categorias").json()]
+    assert "frutas" in claves and "otros" not in claves

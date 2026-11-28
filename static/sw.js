@@ -1,6 +1,6 @@
 // Service worker de PlazaData: permite instalar la app y verla sin conexión con los últimos datos guardados.
-const VERSION = "pd-v5";
-const BASE = ["/", "/static/app.css?v=0.6.0", "/static/app.js?v=0.6.0", "/manifest.webmanifest", "/static/icons/icon-192.png"];
+const VERSION = "pd-v6";
+const BASE = ["/", "/static/app.css?v=0.6.1", "/static/app.js?v=0.6.1", "/manifest.webmanifest", "/static/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

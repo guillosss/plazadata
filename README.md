@@ -17,7 +17,7 @@ Las tablas nuevas de cada versión se crean solas: no hace falta borrar `sipsa.d
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-139 pruebas: reglas de dominio, validación de entradas, ETL, API, cuentas de usuario, comunidad, informes, actualización automática y seguridad (inyección, límites, autenticación, cabeceras, aislamiento entre usuarios).
+165 pruebas: reglas de dominio, validación de entradas, ETL, API, cuentas de usuario, comunidad, informes, actualización automática y seguridad (inyección, límites, autenticación, cabeceras, aislamiento entre usuarios).
 
 ## Configuración (variables de entorno)
 Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
@@ -54,7 +54,15 @@ Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
 Pestaña **Top 10**: con los datos de la última semana publicada por el DANE muestra
 - **Más económicos**: los 10 productos con menor precio promedio por kilo (aceites, por litro, y huevos, por unidad, no se incluyen porque no son comparables por kilo);
 - **Más bajaron**: los 10 con mayor baja de precio frente a la semana anterior.
-Se puede cambiar de mercado y agregar cualquier producto a la canasta con «+». API: `GET /api/precios/top?mercado=mayorista&criterio=economicos|bajaron`.
+Se puede filtrar **por categoría** (verduras y hortalizas, frutas, papa-yuca-plátano, granos, carnes, pollo y huevos, pescados,
+lácteos, despensa), cambiar de mercado y agregar cualquier producto a la canasta con «+».
+Las categorías siguen los grupos del SIPSA y se asignan por reglas sobre el nombre del producto (`plazadata/domain.py`, `categoria_de`);
+una prueba verifica que los 221 productos actuales tengan categoría.
+API: `GET /api/precios/top?mercado=mayorista&criterio=economicos|bajaron&categoria=frutas` y `GET /api/precios/categorias`.
+
+## Celular y computador
+El diseño se adapta solo: en el celular, menú abajo y una columna; en el computador (pantallas de 900 px o más), menú lateral,
+Top 10 en dos columnas y proveedores en cuadrícula.
 
 ## Comunidad de proveedores
 Pestaña **Proveedores**: los restaurantes califican a sus proveedores con 1 a 5 estrellas y un comentario, y todos pueden leerlos.

@@ -118,3 +118,52 @@
   .opinion .cab { display:flex; justify-content:space-between; gap:10px; }
   .opinion p { margin:6px 0 2px; font-size:14px; line-height:1.45; white-space:pre-wrap; word-wrap:break-word; }
   .mini { font-size:12px; padding:4px 0; }
+  /* Top 10: categorías en una fila deslizable (celular) */
+  .seg.desliza { flex-wrap:nowrap; overflow-x:auto; margin-left:-20px; margin-right:-20px; padding:0 20px 4px; scrollbar-width:none; }
+  .seg.desliza::-webkit-scrollbar { display:none; }
+  .seg.desliza .chip { flex:none; white-space:nowrap; }
+  .item-top .cat { color:var(--gris); }
+
+  /* ================================================================ Tablet */
+  @media (min-width: 600px) and (max-width: 899px) {
+    .app { max-width: 680px; }
+    nav { max-width: 680px; }
+  }
+
+  /* ================================================================ Computador: menú lateral y contenido a lo ancho */
+  @media (min-width: 900px) {
+    body { background:var(--fondo); }
+    .app { max-width: 1200px; display:grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr;
+           box-shadow: 0 0 0 1px var(--linea); }
+    header { grid-column: 1 / -1; grid-row: 1; padding: 18px 32px; border-bottom: 1px solid var(--linea); }
+    .logo { font-size: 22px; }
+    .accion { font-size: 15px; }
+    nav { grid-column: 1; grid-row: 2; position: sticky; top: 0; left: auto; transform: none; align-self: start; width: auto; max-width: none;
+          flex-direction: column; border-top: 0; border-right: 1px solid var(--linea); padding: 16px 0; height: calc(100vh - 70px); }
+    nav button { flex: none; text-align: left; font-size: 15px; padding: 12px 24px; border-top: 0; border-left: 3px solid transparent; }
+    nav button.act { border-left-color: var(--verde); background: var(--verde-claro); }
+    nav button:hover { background: var(--fondo); }
+    .app:has(nav.oculto) main { grid-column: 1 / -1; }
+    main { grid-column: 2; grid-row: 2; padding: 24px 40px 48px; max-width: 980px; }
+    h1 { font-size: 28px; }
+    .sub { font-size: 14px; }
+    td { font-size: 15px; } td.num, th.num { font-size: 14px; }
+    /* Top 10 en dos columnas */
+    ol.top { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+    .seg.desliza { flex-wrap: wrap; overflow: visible; margin: 6px 0 12px; padding: 0; }
+    /* Proveedores en cuadrícula */
+    #pLista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+    #pLista .prov { margin-top: 0; height: 100%; }
+    #pLista .vacio { grid-column: 1 / -1; }
+    .filtros { max-width: 640px; }
+    #pBuscar { max-width: 640px; }
+    /* Formularios y bloques de lectura con ancho cómodo */
+    form, .resumen-calif, .perfil, .aviso, .nota-comp { max-width: 640px; }
+    .btn { max-width: 420px; }
+    .card { max-width: 600px; }
+    .stats { max-width: 600px; }
+    .grupo { max-width: 860px; }
+    /* Ventanas emergentes centradas en vez de hoja inferior */
+    .velo { align-items: center; }
+    .hoja { max-width: 480px; border-radius: 18px; }
+  }

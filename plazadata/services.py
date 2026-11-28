@@ -5,8 +5,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional, Sequence
 
-from .domain import (CANASTA_DEFECTO, EVENTOS, MAX_PRODUCTOS_POR_CONSULTA, MERCADOS, EventoNoPermitido,
-                     obtener_mercado, unidad_de, variacion_pct)
+from .domain import (CANASTA_DEFECTO, CATEGORIAS_ALIMENTO, EVENTOS, MAX_PRODUCTOS_POR_CONSULTA, MERCADOS, ErrorDominio,
+                     EventoNoPermitido, categoria_de, obtener_mercado, unidad_de, variacion_pct)
 from .repositories import PreciosRepository, UsoRepository
 from .schemas import (ComentarioIn, ComentarioOut, ComparacionOut, EventoConteo, EventoIn, MercadoOut, PrecioMercado,
                       PrecioOut, PuntoHistorico, ResumenUso, Salud, SemanaUso, TopItem, TopOut, UsuarioUso)
@@ -71,20 +71,25 @@ class PreciosService:
         return [PuntoHistorico(fecha=f, promedio=p, minimo=mn, maximo=mx)
                 for f, p, mn, mx in self._repo.historico(producto.strip(), m.patron, semanas)]
 
-    def top(self, mercado: str, criterio: str, limite: int = 10) -> TopOut:
+    def top(self, mercado: str, criterio: str, limite: int = 10, categoria: Optional[str] = None) -> TopOut:
         """Top de la última semana publicada por el DANE en un mercado.
 
         - ``economicos``: los de menor precio promedio por kilo. Solo se comparan productos en COP/kg
           (aceites por litro y huevos por unidad no son comparables con un precio por kilo).
         - ``bajaron``: los que más bajaron de precio frente a la semana anterior (en %, sirve para cualquier unidad).
-        Solo entran productos con dato en la última semana del mercado.
+        Solo entran productos con dato en la última semana del mercado. ``categoria`` filtra por grupo de alimento.
         """
+        if categoria and categoria not in CATEGORIAS_ALIMENTO:
+            raise ErrorDominio(f"Categoría no válida. Opciones: {', '.join(CATEGORIAS_ALIMENTO)}")
         m = obtener_mercado(mercado)
         ultima, _ = self._repo.resumen_mercado(m.patron)
         candidatos: list[TopItem] = []
         for nombre, filas in self._repo.ultimas_dos_de_mercado(m.patron).items():
             fecha, minimo, maximo, promedio = filas[0]
             if fecha != ultima:
+                continue
+            cat = categoria_de(nombre)
+            if categoria and cat != categoria:
                 continue
             u = unidad_de(nombre)
             anterior = filas[1][3] if len(filas) > 1 else None
@@ -93,7 +98,7 @@ class PreciosService:
                 continue
             if criterio == "bajaron" and (var is None or var >= 0):
                 continue
-            candidatos.append(TopItem(posicion=0, producto=nombre, unidad=u.etiqueta, promedio=promedio, minimo=minimo,
+            candidatos.append(TopItem(posicion=0, producto=nombre, categoria=cat, categoria_etiqueta=CATEGORIAS_ALIMENTO[cat], unidad=u.etiqueta, promedio=promedio, minimo=minimo,
                                       maximo=maximo, promedio_anterior=anterior, variacion_pct=var))
         if criterio == "economicos":
             candidatos.sort(key=lambda x: (x.promedio, x.producto))
@@ -102,7 +107,7 @@ class PreciosService:
             candidatos.sort(key=lambda x: (x.variacion_pct or 0, x.producto))
             nota = "Mayor baja de precio promedio frente a la semana anterior."
         items = [c.model_copy(update={"posicion": i}) for i, c in enumerate(candidatos[:limite], start=1)]
-        return TopOut(mercado=m.clave, criterio=criterio, fecha=ultima, nota=nota, items=items)
+        return TopOut(mercado=m.clave, criterio=criterio, categoria=categoria, fecha=ultima, nota=nota, items=items)
 
     def comparar(self, producto: str) -> ComparacionOut:
         """Compara el último promedio de la Plaza Minorista con el de la Central Mayorista (misma semana)."""

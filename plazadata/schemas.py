@@ -286,6 +286,8 @@ class ComparacionOut(BaseModel):
 class TopItem(BaseModel):
     posicion: int
     producto: str
+    categoria: str
+    categoria_etiqueta: str
     unidad: str
     promedio: float
     minimo: float
@@ -297,6 +299,7 @@ class TopItem(BaseModel):
 class TopOut(BaseModel):
     mercado: str
     criterio: str
+    categoria: Optional[str] = None
     fecha: Optional[str]
     nota: str
     items: list[TopItem]

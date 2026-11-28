@@ -55,9 +55,18 @@ def precios_historico(producto: str = _Producto, semanas: int = Query(default=12
 
 @router.get("/precios/top", response_model=TopOut, response_model_exclude_none=True)
 def precios_top(mercado: str = _Mercado, criterio: str = Query(default="economicos", pattern="^(economicos|bajaron)$"),
-                limite: int = Query(default=10, ge=1, le=20), svc: PreciosService = Depends(servicio_precios)) -> TopOut:
-    """Top 10 de la última semana: los más económicos por kilo o los que más bajaron de precio."""
-    return svc.top(mercado, criterio, limite)
+                limite: int = Query(default=10, ge=1, le=20),
+                categoria: Optional[str] = Query(default=None, pattern="^[a-z_]{2,20}$", description="Grupo de alimento"),
+                svc: PreciosService = Depends(servicio_precios)) -> TopOut:
+    """Top 10 de la última semana: los más económicos por kilo o los que más bajaron, en general o por categoría."""
+    return svc.top(mercado, criterio, limite, categoria)
+
+
+@router.get("/precios/categorias")
+def precios_categorias() -> list[dict[str, str]]:
+    """Grupos de alimentos para filtrar el Top 10 (los mismos del SIPSA)."""
+    from ..domain import CATEGORIAS_ALIMENTO
+    return [{"clave": k, "etiqueta": v} for k, v in CATEGORIAS_ALIMENTO.items() if k != "otros"]
 
 
 @router.get("/datos/estado", response_model=EstadoDatos)

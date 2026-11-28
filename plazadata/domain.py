@@ -107,6 +107,52 @@ def unidad_de(nombre: str) -> Unidad:
     return Unidad("kg", "COP/kg")
 
 
+# ---------------------------------------------------------------- categorías de alimentos (grupos del SIPSA)
+CATEGORIAS_ALIMENTO: dict[str, str] = {
+    "verduras": "Verduras y hortalizas",
+    "frutas": "Frutas",
+    "tuberculos": "Papa, yuca y plátano",
+    "granos": "Granos y cereales",
+    "carnes": "Carnes de res y cerdo",
+    "pollo_huevos": "Pollo y huevos",
+    "pescados": "Pescados y mariscos",
+    "lacteos": "Lácteos",
+    "despensa": "Despensa y procesados",
+    "otros": "Otros",
+}
+
+# Reglas en orden: gana la primera que coincide con el INICIO del nombre (o con un fragmento, si empieza con «*»).
+# Siguen los grupos con que el DANE publica el SIPSA; un producto nuevo que no encaje queda en «otros».
+_REGLAS_CATEGORIA: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("despensa", ("*enlatad", "*en lata", "*doy pack", "aceite", "azúcar", "panela", "sal ", "café", "chocolate", "harina",
+                  "pastas", "margarina", "galletas", "gelatina", "color", "fécula", "jugo", "vinagre", "mayonesa", "salsa")),
+    ("pescados", ("bagre", "basa", "bocachico", "cachama", "calamar", "camarón", "cazuela de mariscos", "langostino", "merluza",
+                  "almejas", "palmitos de mar", "pargo", "róbalo", "salmón", "sierra", "tilapia", "trucha")),
+    ("pollo_huevos", ("pollo ", "* de pollo", "pechuga", "muslos", "pierna pernil", "huevo")),   # «repollo» no es pollo
+    ("carnes", ("carne de",)),
+    ("lacteos", ("queso", "leche")),
+    ("tuberculos", ("papa ", "yuca", "arracacha", "plátano")),
+    ("granos", ("arroz", "fríjol", "lenteja", "garbanzo", "arveja verde seca", "maíz amarillo", "maíz blanco", "maíz pira", "avena")),
+    ("frutas", ("aguacate", "arándano", "banano", "borojó", "breva", "ciruela", "coco", "curuba", "durazno", "fresa", "granadilla",
+                "guanábana", "guayaba", "gulupa", "higo", "kiwi", "limón", "lulo", "mandarina", "mango", "manzana", "maracuyá",
+                "melón", "mora", "naranja", "papaya", "patilla", "pera ", "pitahaya", "piña", "tangelo", "tomate de árbol",
+                "uchuva", "uva", "zapote")),
+    ("verduras", ("acelga", "ahuyama", "ajo", "ají", "apio", "arveja verde en vaina", "berenjena", "brócoli", "calabacín",
+                  "calabaza", "cebolla", "chócolo", "cidra", "cilantro", "coles", "coliflor", "espinaca", "habichuela", "lechuga",
+                  "pepino", "perejil", "pimentón", "rábano", "remolacha", "repollo", "tomate", "zanahoria")),
+)
+
+
+def categoria_de(nombre: str) -> str:
+    """Categoría de alimento de un producto del SIPSA (clave de ``CATEGORIAS_ALIMENTO``)."""
+    n = nombre.strip().lower() + " "            # el espacio final permite reglas como «papa » sin confundir «papaya»
+    for categoria, patrones in _REGLAS_CATEGORIA:
+        for p in patrones:
+            if (p[1:] in n) if p.startswith("*") else n.startswith(p):
+                return categoria
+    return "otros"
+
+
 def variacion_pct(actual: float, anterior: float | None) -> float | None:
     """Variación porcentual frente al valor anterior; ``None`` si no hay base de comparación."""
     if not anterior:

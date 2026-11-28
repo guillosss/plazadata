@@ -43,7 +43,7 @@ const estado = {
   alertas: leerAlertas(),            // { producto: { umbral: 5, activa: true } }
   cliente: leerCliente() || (() => { const id = nuevoId(); guardar("pd_cliente", id); return id; })(),
   producto: null, semanas: 12, precios: [], borrador: new Set(), sinConexion: false,
-  datos: null, avisoDatos: null, topCriterio: "economicos",
+  datos: null, avisoDatos: null, topCriterio: "economicos", topCategoria: "", categorias: null,
   opciones: null, proveedorId: null, filtroProv: { q: "", categoria: "", orden: "mejor" },
 };
 estado.producto = (estado.canasta && estado.canasta[0]) || null;
@@ -356,26 +356,34 @@ function lineaDatos() {
 async function vistaTop() {
   $("#contenido").innerHTML = '<p class="vacio">Cargando…</p>';
   let d;
-  try { d = await api(`/api/precios/top?mercado=${encodeURIComponent(estado.mercado)}&criterio=${estado.topCriterio}`); }
+  try {
+    if (!estado.categorias) estado.categorias = await api("/api/precios/categorias");
+    const cat = estado.topCategoria ? `&categoria=${encodeURIComponent(estado.topCategoria)}` : "";
+    d = await api(`/api/precios/top?mercado=${encodeURIComponent(estado.mercado)}&criterio=${estado.topCriterio}${cat}`);
+  }
   catch (e) { $("#contenido").innerHTML = '<p class="vacio">No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.</p>'; return; }
+  const catChip = (c, t) => `<button class="chip ${estado.topCategoria === c ? "act" : ""}" data-cat="${esc(c)}">${esc(t)}</button>`;
   const enCanasta = new Set(estado.canasta || []);
   const crit = (c, t) => `<button class="chip ${estado.topCriterio === c ? "act" : ""}" data-crit="${c}">${t}</button>`;
   let h = bannerConexion() + `<h1>Top 10 de la semana</h1>
     <p class="sub">${esc(etiquetaMercado())} · SIPSA-DANE${d.fecha ? " · semana que termina el " + fechaCorta(d.fecha) : ""}</p>
     <div class="seg" role="group" aria-label="Criterio">${crit("economicos", "Más económicos")}${crit("bajaron", "Más bajaron")}</div>
+    <div class="seg desliza" role="group" aria-label="Categoría">${catChip("", "Todas")}${estado.categorias.map((c) => catChip(c.clave, c.etiqueta)).join("")}</div>
     ${selectorMercado()}
     <p class="sub">${esc(d.nota)} Úsalo para pensar el menú de la semana con lo que está más barato.</p><ol class="top">`;
   d.items.forEach((i) => {
     const ya = enCanasta.has(i.producto);
     h += `<li class="item-top" data-producto="${esc(i.producto)}"><span class="pos">${i.posicion}</span>
-      <span class="info"><b>${esc(i.producto)}</b><small>${cop(i.promedio)} ${esc(i.unidad.replace("COP/", "por "))} · ${tendencia(i)}</small></span>
+      <span class="info"><b>${esc(i.producto)}</b><small>${cop(i.promedio)} ${esc(i.unidad.replace("COP/", "por "))} · ${tendencia(i)}${estado.topCategoria ? "" : ` · <span class="cat">${esc(i.categoria_etiqueta)}</span>`}</small></span>
       <button class="mas ${ya ? "ya" : ""}" data-agregar="${esc(i.producto)}" ${ya ? "disabled" : ""} aria-label="${ya ? "Ya está en tu canasta" : "Agregar " + esc(i.producto) + " a mi canasta"}">${ya ? "✓" : "+"}</button></li>`;
   });
-  h += `</ol>${d.items.length ? "" : '<p class="vacio">No hay productos para mostrar esta semana.</p>'}
+  h += `</ol>${d.items.length ? "" : `<p class="vacio">${estado.topCriterio === "bajaron" ? "Ningún producto de esta categoría bajó de precio esta semana." : "No hay productos de esta categoría con precio por kilo esta semana."}</p>`}
     <p class="pie">Toca un producto para ver su histórico. Con «+» lo agregas a tu canasta.</p>${lineaDatos()}`;
   $("#contenido").innerHTML = h;
-  registrar("ver_top", estado.topCriterio);
+  registrar("ver_top", estado.topCriterio + (estado.topCategoria ? ":" + estado.topCategoria : ""));
   document.querySelectorAll("[data-crit]").forEach((b) => b.addEventListener("click", () => { estado.topCriterio = b.dataset.crit; vistaTop(); }));
+  document.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => { estado.topCategoria = b.dataset.cat; vistaTop(); }));
+  const activa = document.querySelector(".desliza .chip.act"); if (activa) activa.scrollIntoView({ block: "nearest", inline: "center" });
   ligarSelectorMercado(() => vistaTop());
   document.querySelectorAll(".item-top").forEach((li) => li.addEventListener("click", (e) => {
     if (e.target.closest("[data-agregar]")) return;
