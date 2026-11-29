@@ -17,7 +17,7 @@ Las tablas nuevas de cada versión se crean solas: no hace falta borrar `sipsa.d
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-165 pruebas: reglas de dominio, validación de entradas, ETL, API, cuentas de usuario, comunidad, informes, actualización automática y seguridad (inyección, límites, autenticación, cabeceras, aislamiento entre usuarios).
+172 pruebas: reglas de dominio, validación de entradas, ETL, API, cuentas de usuario, comunidad, informes, actualización automática y seguridad (inyección, límites, autenticación, cabeceras, aislamiento entre usuarios).
 
 ## Configuración (variables de entorno)
 Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
@@ -108,7 +108,15 @@ la app responde de inmediato con los datos que ya tiene y, cuando el DANE contes
 - El estado está en `GET /api/datos/estado`. Desde `/admin` se puede lanzar una actualización manual.
 - La consulta al DANE puede tardar varios minutos: el servicio devuelve el histórico de todo el país.
 
-También se puede actualizar a mano: `python actualizar_sipsa.py`.
+También se puede actualizar a mano: `python actualizar_sipsa.py` (queda registrado en el historial como «equipo»).
+
+### En Render: actualizar desde un equipo en Colombia
+El servidor del DANE corta las conexiones que llegan desde Render (verificado en nov-2026: `SSLEOFError` incluso con TLS
+compatible), así que en Render `ACTUALIZAR_DANE=0` y los precios se cargan desde un computador en Colombia directo a la base de Render:
+1. Copia la *External Database URL* de `plazadata-db` (Render → Connections) en `%USERPROFILE%\plazadata_render_url.txt`
+   (una sola línea). Ese archivo queda **fuera** del proyecto: nunca lo subas a GitHub ni lo compartas.
+2. Ejecuta `actualizar_render.bat` (doble clic). El resultado queda en `%USERPROFILE%\plazadata_actualizacion.log`.
+3. Para hacerlo cada semana sin acordarte, prográmalo en el Programador de tareas de Windows.
 
 ## Publicar en Render
 1. Subir el repositorio a GitHub (incluye `render.yaml`).

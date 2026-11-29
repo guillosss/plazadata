@@ -1,0 +1,17 @@
+@echo off
+REM Actualiza la base de PlazaData en Render con los precios del DANE, desde este computador (Colombia).
+REM La URL de la base (con su contraseña) se lee de un archivo FUERA del proyecto, para que nunca llegue a GitHub:
+REM   %USERPROFILE%\plazadata_render_url.txt   (una sola línea: la External Database URL de plazadata-db)
+setlocal
+set "ARCHIVO_URL=%USERPROFILE%\plazadata_render_url.txt"
+if not exist "%ARCHIVO_URL%" (
+  echo Falta el archivo %ARCHIVO_URL% con la External Database URL de Render.
+  exit /b 1
+)
+set /p DATABASE_URL=<"%ARCHIVO_URL%"
+cd /d "%~dp0"
+echo ==== %date% %time% >> "%USERPROFILE%\plazadata_actualizacion.log"
+python actualizar_sipsa.py >> "%USERPROFILE%\plazadata_actualizacion.log" 2>&1
+set RESULTADO=%errorlevel%
+echo Resultado: %RESULTADO% >> "%USERPROFILE%\plazadata_actualizacion.log"
+endlocal & exit /b %RESULTADO%

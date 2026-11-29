@@ -13,8 +13,11 @@ import argparse
 import json
 import sys
 
+from datetime import datetime, timezone
+
+from plazadata.actualizacion import ActualizacionRepository
 from plazadata.config import Settings
-from plazadata.db import crear_motor
+from plazadata.db import crear_motor, inicializar_esquema
 from plazadata.etl.dane import DaneClient, ErrorServicioDane, a_dataframe, validar_registros
 from plazadata.etl.load import cargar
 from plazadata.etl.transform import transformar
@@ -30,6 +33,12 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv[1:])
     settings = Settings.from_env()
     configurar_logging(settings.log_level)
+    engine = crear_motor(settings.database_url)
+    inicializar_esquema(engine)
+    historial = ActualizacionRepository(engine)      # la carga queda en el historial de /admin y en el panel
+    ahora = lambda: datetime.now(timezone.utc).replace(tzinfo=None)
+    id_ = historial.iniciar("equipo", ahora())
+    antes = historial.ultima_fecha_precios()
 
     try:
         if args.desde_json:
@@ -42,16 +51,19 @@ def main(argv: list[str]) -> int:
                 with open(args.guardar_json, "w", encoding="utf-8") as f:
                     json.dump(registros, f, default=str, ensure_ascii=False)
     except (ErrorServicioDane, ValueError, OSError) as exc:
+        historial.terminar(id_, ahora(), "error", mensaje=f"{type(exc).__name__}: {exc}"[:300])
         print(f"No se pudieron obtener los datos: {exc}", file=sys.stderr)
         return 1
 
     df = a_dataframe(registros)
     if df.empty:
+        historial.terminar(id_, ahora(), "error", mensaje="El DANE no devolvió registros de Medellín")
         print("No hay registros de las fuentes configuradas: no se cargó nada.", file=sys.stderr)
         return 1
     datos, informe = transformar(df)
-    engine = crear_motor(settings.database_url)
     filas = cargar(engine, datos)
+    historial.terminar(id_, ahora(), "ok", filas=filas, ultima_fecha=historial.ultima_fecha_precios(),
+                       semanas_nuevas=historial.semanas_despues_de(antes))
     print(f"Registros recibidos (todo el país): {len(registros)} | válidos de Medellín: {informe.validas} | "
           f"semanas: {informe.semanas} | cargados: {filas}")
     if informe.huecos:

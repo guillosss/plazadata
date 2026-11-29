@@ -459,3 +459,18 @@ def test_paginas_legales_con_responsable_y_contacto(tmp_path):
 def test_registro_enlaza_politica_y_terminos():
     js = open("static/app.js", encoding="utf-8").read()
     assert 'href="/privacidad"' in js and 'href="/terminos"' in js
+
+
+# ================================================================= actualización desde un equipo (actualizar_sipsa.py)
+def test_actualizar_sipsa_deja_registro_en_el_historial(tmp_path, monkeypatch):
+    import json
+    import actualizar_sipsa
+    from plazadata.actualizacion import ActualizacionRepository
+    from plazadata.db import crear_motor
+    url = f"sqlite:///{tmp_path / 'h.db'}"
+    respuesta = tmp_path / "respuesta.json"
+    respuesta.write_text(json.dumps(_registros_dane("2026-11-21", 1800.0)), encoding="utf-8")
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert actualizar_sipsa.main(["actualizar_sipsa.py", "--desde-json", str(respuesta)]) == 0
+    h = ActualizacionRepository(crear_motor(url)).historial()[0]
+    assert h["origen"] == "equipo" and h["estado"] == "ok" and h["semanas_nuevas"] == 1
