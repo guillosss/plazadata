@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import random
+import ssl
 import time
 from typing import Any, Callable, Sequence
 from urllib.parse import urlparse, urlunparse
@@ -44,7 +45,50 @@ def url_segura(url: str) -> str:
     return urlunparse(("https", host, partes.path, partes.params, partes.query, ""))
 
 
-def _llamada_soap(url: str, binding: str, timeout_s: int, timeout_operacion_s: int) -> list[dict[str, Any]]:
+def contexto_tls_compatible() -> ssl.SSLContext:
+    """TLS para servidores con configuración antigua (algunos del Estado cortan el saludo con OpenSSL 3).
+
+    Se sigue verificando el certificado y el nombre del servidor; solo se acepta TLS 1.2 o superior. Lo que se relaja
+    es el nivel de seguridad de los cifrados (SECLEVEL=1) y se permite la renegociación «legacy» del servidor.
+    """
+    ctx = ssl.create_default_context()                       # verifica certificado y nombre del host
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
+    ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+    return ctx
+
+
+def _sesion_compatible() -> Any:
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    class AdaptadorTls(HTTPAdapter):
+        def init_poolmanager(self, *args: Any, **kwargs: Any) -> Any:
+            kwargs["ssl_context"] = contexto_tls_compatible()
+            return super().init_poolmanager(*args, **kwargs)
+
+        def proxy_manager_for(self, *args: Any, **kwargs: Any) -> Any:
+            kwargs["ssl_context"] = contexto_tls_compatible()
+            return super().proxy_manager_for(*args, **kwargs)
+
+    sesion = requests.Session()
+    for host in HOSTS_PERMITIDOS:
+        sesion.mount(f"https://{host}", AdaptadorTls())
+    return sesion
+
+
+def es_error_tls(exc: BaseException) -> bool:
+    """¿El fallo fue en el saludo TLS? (se revisa toda la cadena de causas)."""
+    actual: BaseException | None = exc
+    while actual is not None:
+        if isinstance(actual, ssl.SSLError) or "SSLError" in type(actual).__name__ or "SSL" in str(actual)[:200]:
+            return True
+        actual = actual.__cause__ or actual.__context__
+    return False
+
+
+def _llamada_soap(url: str, binding: str, timeout_s: int, timeout_operacion_s: int,
+                  compatible: bool = False) -> list[dict[str, Any]]:
     """Llamada real con zeep. Se importa aquí para que la API web no dependa de zeep."""
     from zeep import Client, Settings
     from zeep.helpers import serialize_object
@@ -58,7 +102,8 @@ def _llamada_soap(url: str, binding: str, timeout_s: int, timeout_operacion_s: i
     # Análisis de XML endurecido: sin DTD ni entidades (previene XXE y «billion laughs»). Las referencias externas se
     # permiten solo porque TransporteDane las limita al servidor del DANE por https.
     ajustes = Settings(strict=True, forbid_dtd=True, forbid_entities=True, forbid_external=False)
-    transporte = TransporteDane(timeout=timeout_s, operation_timeout=timeout_operacion_s)
+    transporte = TransporteDane(timeout=timeout_s, operation_timeout=timeout_operacion_s,
+                                session=_sesion_compatible() if compatible else None)
     cliente = Client(url + "?WSDL", transport=transporte, settings=ajustes)
     servicio = cliente.create_service(binding, url)     # fuerza https en lugar de la dirección http que publica el WSDL
     return serialize_object(servicio.promediosSipsaSemanaMadr())
@@ -83,15 +128,21 @@ class DaneClient:
 
     def obtener_semanal(self) -> list[dict[str, Any]]:
         ultimo: Exception | None = None
+        compatible = False
         for intento in range(1, self.reintentos + 1):
             try:
-                registros = self._llamada(self.url, self.binding, self.timeout_s, self.timeout_operacion_s)
+                extra = {"compatible": True} if compatible else {}
+                registros = self._llamada(self.url, self.binding, self.timeout_s, self.timeout_operacion_s, **extra)
                 validar_registros(registros)
                 log.info("dane_respuesta", extra={"registros": len(registros), "intento": intento})
                 return registros
             except Exception as exc:   # se registra y se reintenta; al agotar los intentos se propaga con contexto
                 ultimo = exc
-                log.warning("dane_fallo", extra={"intento": intento, "de": self.reintentos, "error": f"{type(exc).__name__}: {exc}"[:300]})
+                log.warning("dane_fallo", extra={"intento": intento, "de": self.reintentos, "tls_compatible": compatible,
+                                                 "error": f"{type(exc).__name__}: {exc}"[:300]})
+                if not compatible and es_error_tls(exc):      # el servidor cortó el saludo TLS: se reintenta en modo compatible
+                    compatible = True
+                    log.warning("dane_reintento_tls_compatible")
                 if intento < self.reintentos:
                     self._dormir(self.espera_base_s * (2 ** (intento - 1)) + random.uniform(0, 1))   # retroceso exponencial con variación
         raise ErrorServicioDane(f"El servicio del DANE falló tras {self.reintentos} intentos") from ultimo

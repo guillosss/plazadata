@@ -396,3 +396,48 @@ def test_top_categoria_invalida(cliente):
 def test_lista_de_categorias(cliente):
     claves = [c["clave"] for c in cliente.get("/api/precios/categorias").json()]
     assert "frutas" in claves and "otros" not in claves
+
+
+# ================================================================= TLS compatible con el servidor del DANE
+import ssl as _ssl
+from plazadata.etl.dane import DaneClient, contexto_tls_compatible, es_error_tls
+
+
+def test_si_falla_el_saludo_tls_se_reintenta_en_modo_compatible():
+    llamadas = []
+
+    def llamada(url, binding, t, to, compatible=False):
+        llamadas.append(compatible)
+        if not compatible:
+            raise ConnectionError("SSLError: EOF occurred in violation of protocol")
+        return _registros_dane("2026-11-21", 1000.0)
+    datos = DaneClient(llamada=llamada, dormir=lambda s: None).obtener_semanal()
+    assert llamadas == [False, True] and len(datos) == 2
+
+
+def test_otros_errores_no_activan_el_modo_compatible():
+    llamadas = []
+
+    def llamada(url, binding, t, to, compatible=False):
+        llamadas.append(compatible)
+        raise TimeoutError("tiempo agotado")
+    with pytest.raises(Exception):
+        DaneClient(llamada=llamada, dormir=lambda s: None).obtener_semanal()
+    assert llamadas == [False, False, False]
+
+
+def test_el_contexto_compatible_sigue_verificando_el_certificado():
+    ctx = contexto_tls_compatible()
+    assert ctx.verify_mode == _ssl.CERT_REQUIRED and ctx.check_hostname
+    assert ctx.minimum_version >= _ssl.TLSVersion.TLSv1_2
+
+
+def test_es_error_tls():
+    try:
+        try:
+            raise _ssl.SSLEOFError(8, "EOF occurred in violation of protocol")
+        except _ssl.SSLError as e:
+            raise RuntimeError("fallo de conexión") from e
+    except RuntimeError as envuelto:
+        assert es_error_tls(envuelto)
+    assert not es_error_tls(TimeoutError("lento"))

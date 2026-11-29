@@ -104,5 +104,9 @@ Regla de dependencias: `api → services → repositories → db`. El dominio no
 8. **Consulta al DANE en el plan gratuito de Render.** El servicio devuelve el histórico de todo el país y puede tardar minutos y
    usar bastante memoria. Verificar en los registros (`actualizacion_ok` / `actualizacion_error`) que termina bien en el plan
    elegido; si no, apagarla con `ACTUALIZAR_DANE=0` y actualizar con `python actualizar_sipsa.py` desde un equipo.
+10. **TLS con el servidor del DANE desde Render.** Desde Render (EE. UU., OpenSSL 3) el DANE cortó el saludo TLS
+   (`SSLEOFError`). La app reintenta con un contexto TLS compatible (TLS ≥ 1.2, `SECLEVEL=1`, renegociación legacy) que
+   sigue verificando certificado y nombre. Si aun así falla, la causa probable es un bloqueo por IP: usar
+   `ACTUALIZAR_DANE=0` en Render y actualizar desde un equipo en Colombia con `DATABASE_URL` apuntando a la base de Render.
 9. **Moderación manual.** La comunidad depende de reportes y de que el administrador revise `/admin`. Con más uso, definir
    un tiempo de respuesta y términos de uso publicados.
