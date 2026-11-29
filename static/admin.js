@@ -147,5 +147,25 @@ function entrar() {
   CLAVE = clave; $("#clave").value = "";
   cargarTodo();
 }
-$("#ver").addEventListener("click", entrar);
+
+// ---------------------------------------------------------------- mostrar u ocultar la contraseña (botón con ojo)
+const OJO_ABIERTO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const OJO_TACHADO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function agregarOjos(raiz = document) {
+  raiz.querySelectorAll('input[type="password"]:not([data-ojo])').forEach((input) => {
+    input.dataset.ojo = "1";
+    const caja = document.createElement("span"); caja.className = "con-ojo";
+    input.parentNode.insertBefore(caja, input); caja.appendChild(input);
+    const boton = document.createElement("button"); boton.type = "button"; boton.className = "ojo";
+    const pintar = () => {
+      const visible = input.type === "text", texto = visible ? "Ocultar contraseña" : "Mostrar contraseña";
+      boton.innerHTML = visible ? OJO_TACHADO : OJO_ABIERTO;
+      boton.setAttribute("aria-label", texto); boton.setAttribute("aria-pressed", String(visible)); boton.title = texto;
+    };
+    boton.addEventListener("click", () => { input.type = input.type === "password" ? "text" : "password"; pintar(); input.focus(); });
+        pintar(); caja.appendChild(boton);
+  });
+}
+agregarOjos();
+$("#ver").addEventListener("click", () => { const c = $("#clave"); if (c) c.type = "password"; entrar(); });
 $("#clave").addEventListener("keydown", (e) => { if (e.key === "Enter") entrar(); });

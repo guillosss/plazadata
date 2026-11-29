@@ -605,6 +605,27 @@ async function abrirReporte(resenaId) {
 }
 
 
+// ---------------------------------------------------------------- mostrar u ocultar la contraseña (botón con ojo)
+const OJO_ABIERTO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const OJO_TACHADO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function agregarOjos(raiz = document) {
+  raiz.querySelectorAll('input[type="password"]:not([data-ojo])').forEach((input) => {
+    input.dataset.ojo = "1";
+    const caja = document.createElement("span"); caja.className = "con-ojo";
+    input.parentNode.insertBefore(caja, input); caja.appendChild(input);
+    const boton = document.createElement("button"); boton.type = "button"; boton.className = "ojo";
+    const pintar = () => {
+      const visible = input.type === "text", texto = visible ? "Ocultar contraseña" : "Mostrar contraseña";
+      boton.innerHTML = visible ? OJO_TACHADO : OJO_ABIERTO;
+      boton.setAttribute("aria-label", texto); boton.setAttribute("aria-pressed", String(visible)); boton.title = texto;
+    };
+    boton.addEventListener("click", () => { input.type = input.type === "password" ? "text" : "password"; pintar(); input.focus(); });
+    const form = input.closest("form");     // al enviar, se vuelve a ocultar (el navegador no la guarda como texto visible)
+    if (form) form.addEventListener("submit", () => { input.type = "password"; pintar(); });
+    pintar(); caja.appendChild(boton);
+  });
+}
+
 // ---------------------------------------------------------------- cuenta (opcional): cada usuario tiene su canasta y sus alertas
 // La sesión vive en una cookie HttpOnly que este código no puede leer. Las escrituras llevan la cabecera X-PlazaData (anti-CSRF).
 let temporizadorSync = null, aplicandoServidor = false, modoCuenta = "ingresar";
@@ -693,6 +714,7 @@ function vistaCuenta(aviso) {
         <button class="btn peligro" type="submit">Eliminar mi cuenta</button>
         <p class="error" id="errEliminar" role="alert"></p>
       </form>`;
+    agregarOjos($("#contenido"));
     $("#btnSalir").addEventListener("click", cerrarSesion);
     $("#formPerfil").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -730,6 +752,7 @@ function vistaCuenta(aviso) {
       <button class="btn" type="submit" id="fEnviar">${reg ? "Crear cuenta" : "Ingresar"}</button>
       <p class="error" id="fError" role="alert"></p>
     </form>`;
+  agregarOjos($("#contenido"));
   document.querySelectorAll("[data-modo]").forEach((b) => b.addEventListener("click", () => { modoCuenta = b.dataset.modo; vistaCuenta(); }));
   $("#formCuenta").addEventListener("submit", async (e) => {
     e.preventDefault();

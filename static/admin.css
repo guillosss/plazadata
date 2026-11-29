@@ -38,3 +38,7 @@ button.csv{margin-top:6px;background:none;color:#1f7a4d;padding:4px 0;font-size:
 .com .acc{margin-top:8px}
 @media (max-width:700px){.dos{grid-template-columns:1fr}.barra .et{width:140px}}
 @media print{.indice,button,#acceso{display:none!important}body{background:#fff}section{box-shadow:none;border:1px solid #ddd;break-inside:avoid}}
+.con-ojo{position:relative;display:inline-block}
+.con-ojo input{padding-right:44px}
+.ojo{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;background:none;color:#6b7280;border-radius:8px}
+.ojo:hover{background:#f0f2f4;color:#1a1a1f}

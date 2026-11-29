@@ -167,3 +167,10 @@
     .velo { align-items: center; }
     .hoja { max-width: 480px; border-radius: 18px; }
   }
+  /* Contraseña con botón para mostrarla u ocultarla */
+  .con-ojo { position:relative; display:block; margin-top:8px; }
+  .con-ojo .campo { margin-top:0; padding-right:46px; }
+  .ojo { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:40px; height:40px; display:flex; align-items:center;
+         justify-content:center; background:none; border:0; border-radius:8px; color:var(--gris); cursor:pointer; }
+  .ojo:hover { color:var(--tinta); background:var(--fondo); }
+  .ojo:focus-visible { outline:2px solid var(--verde); outline-offset:1px; }
