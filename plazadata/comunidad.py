@@ -70,7 +70,7 @@ class ComunidadRepository:
             donde.append("p.categoria = :c")
             params["c"] = categoria
         sql = self._SELECT_PROVEEDOR + (" WHERE " + " AND ".join(donde) if donde else "")
-        sql += f" GROUP BY p.id, p.nombre, p.categoria, p.zona, p.creado_en ORDER BY {ORDENES[orden]} LIMIT :n"   # orden de lista cerrada
+        sql += f" GROUP BY p.id, p.nombre, p.categoria, p.zona, p.creado_en ORDER BY {ORDENES[orden]} LIMIT :n"   # nosec B608: orden de lista cerrada
         with self._engine.connect() as con:
             return [dict(f) for f in con.execute(text(sql), params).mappings()]
 

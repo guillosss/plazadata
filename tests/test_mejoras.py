@@ -441,3 +441,21 @@ def test_es_error_tls():
     except RuntimeError as envuelto:
         assert es_error_tls(envuelto)
     assert not es_error_tls(TimeoutError("lento"))
+
+
+# ================================================================= política de datos y términos
+def test_paginas_legales_con_responsable_y_contacto(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'l.db'}", rutas_datos=(),
+                              responsable="Ana <b>Pérez</b>", contacto="ana@ejemplo.com"))
+    with TestClient(app) as c:
+        p = c.get("/privacidad")
+        assert p.status_code == 200 and "Ley 1581" in p.text and "ana@ejemplo.com" in p.text
+        assert "Ana &lt;b&gt;Pérez&lt;/b&gt;" in p.text and "{{" not in p.text       # escapado y sin marcadores
+        t = c.get("/terminos")
+        assert t.status_code == 200 and 'id="comunidad"' in t.text and "{{" not in t.text
+        assert "script-src" in p.headers["content-security-policy"]
+
+
+def test_registro_enlaza_politica_y_terminos():
+    js = open("static/app.js", encoding="utf-8").read()
+    assert 'href="/privacidad"' in js and 'href="/terminos"' in js

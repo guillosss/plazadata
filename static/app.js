@@ -183,7 +183,8 @@ function vistaPanel() {
     <p class="pie">Precios en COP/kg, salvo donde se indica otra unidad. Toca un insumo para ver su histórico y compararlo entre mercados.</p>
     <button class="btn borde" id="btnEditar">Editar mi canasta</button>
     <button class="enlace" id="btnComentar">¿Qué le falta a esta herramienta? Cuéntanos</button>
-    <p class="pie">Medimos de forma anónima cómo se usa la aplicación para mejorarla. No guardamos tu nombre ni datos personales.</p>${lineaDatos()}`;
+    <p class="pie">Medimos de forma anónima cómo se usa la aplicación para mejorarla. No guardamos tu nombre ni datos personales.
+      <a href="/privacidad">Privacidad</a> · <a href="/terminos">Términos</a></p>${lineaDatos()}`;
   $("#contenido").innerHTML = h;
   ligarSelectorMercado(async () => { await cargarPrecios(); vistaPanel(); });
   document.querySelectorAll("tr.fila").forEach((tr) => tr.addEventListener("click", () => { estado.producto = tr.dataset.producto; ir("hist"); }));
@@ -430,7 +431,7 @@ async function vistaProveedores() {
   const op = await cargarOpciones(), f = estado.filtroProv;
   $("#contenido").innerHTML = `<h1>Proveedores</h1>
     <p class="sub">Comunidad de restaurantes: califica a tus proveedores y descubre cuáles cumplen y tienen buenos precios.</p>
-    <div class="aviso ambar">${esc(AVISO_COMUNIDAD)}</div>
+    <div class="aviso ambar">${esc(AVISO_COMUNIDAD)} <a href="/terminos#comunidad">Normas de la comunidad</a></div>
     <input class="campo" id="pBuscar" placeholder="Buscar proveedor" value="${esc(f.q)}" maxlength="60" aria-label="Buscar proveedor">
     <div class="filtros">
       <select class="campo" id="pCategoria" aria-label="Categoría"><option value="">Todas las categorías</option>
@@ -538,7 +539,7 @@ async function vistaProveedor(aviso) {
         <div class="selector-estrellas" role="radiogroup" aria-label="Calificación">${[1, 2, 3, 4, 5].map((n) =>
           `<button type="button" class="est ${n <= e0 ? "on" : ""}" data-est="${n}" role="radio" aria-checked="${n === e0}" aria-label="${n} estrella${n > 1 ? "s" : ""}">★</button>`).join("")}</div>
         <textarea class="campo area" id="frComentario" maxlength="600" placeholder="¿Cómo te ha ido? Precio, calidad, cumplimiento, trato… (opcional)">${mia && mia.comentario ? esc(mia.comentario) : ""}</textarea>
-        <p class="pie">Publicas como <b>${esc(estado.usuario.nombre_restaurante || "tu restaurante")}</b>. Opina sobre tu experiencia; no publiques datos personales ni insultos.</p>
+        <p class="pie">Publicas como <b>${esc(estado.usuario.nombre_restaurante || "tu restaurante")}</b>. Opina sobre tu experiencia; no publiques datos personales ni insultos. <a href="/terminos#comunidad" target="_blank" rel="noopener">Normas</a></p>
         <button class="btn" type="submit">${mia ? "Actualizar mi opinión" : "Publicar opinión"}</button>
         ${mia ? '<button class="btn suave" type="button" id="frBorrar">Borrar mi opinión</button>' : ""}
         <p class="error" id="frError" role="alert"></p>
@@ -725,7 +726,7 @@ function vistaCuenta(aviso) {
       ${reg ? '<label class="etiqueta">Nombre del restaurante (opcional)<input class="campo" id="fNombre" maxlength="80" autocomplete="organization"></label>' : ""}
       <label class="etiqueta">Correo<input class="campo" type="email" id="fCorreo" maxlength="254" autocomplete="email"></label>
       <label class="etiqueta">Contraseña${reg ? " (mínimo 10 caracteres)" : ""}<input class="campo" type="password" id="fClave" maxlength="128" autocomplete="${reg ? "new-password" : "current-password"}"></label>
-      ${reg ? '<label class="check"><input type="checkbox" id="fAcepta"><span>Autorizo a PlazaData a tratar mi correo y el nombre de mi restaurante solo para gestionar mi cuenta, conforme a la Ley 1581 de 2012. Puedo eliminar mi cuenta cuando quiera.</span></label>' : ""}
+      ${reg ? '<label class="check"><input type="checkbox" id="fAcepta"><span>Acepto los <a href="/terminos" target="_blank" rel="noopener">términos de uso</a> y autorizo el tratamiento de mis datos según la <a href="/privacidad" target="_blank" rel="noopener">política de tratamiento de datos</a> (Ley 1581 de 2012). Puedo eliminar mi cuenta cuando quiera.</span></label>' : ""}
       <button class="btn" type="submit" id="fEnviar">${reg ? "Crear cuenta" : "Ingresar"}</button>
       <p class="error" id="fError" role="alert"></p>
     </form>`;

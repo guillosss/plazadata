@@ -31,6 +31,8 @@ Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
 | `ALLOWED_HOSTS` | Dominios permitidos, separados por comas | cualquiera |
 | `LOG_LEVEL` | Nivel de registro | `INFO` |
 | `ACTUALIZAR_DANE` | Consultar el DANE al arrancar (`0` para apagarlo) | `1` |
+| `RESPONSABLE` | Responsable de los datos (aparece en `/privacidad` y `/terminos`) | sin configurar |
+| `CONTACTO_CORREO` | Correo de contacto para derechos de datos y reportes | sin configurar |
 | `ACTUALIZAR_CADA_HORAS` | Repetir la consulta mientras la app siga encendida (`0` = solo al arrancar) | `24` |
 
 Generar una clave: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
@@ -59,6 +61,10 @@ lácteos, despensa), cambiar de mercado y agregar cualquier producto a la canast
 Las categorías siguen los grupos del SIPSA y se asignan por reglas sobre el nombre del producto (`plazadata/domain.py`, `categoria_de`);
 una prueba verifica que los 221 productos actuales tengan categoría.
 API: `GET /api/precios/top?mercado=mayorista&criterio=economicos|bajaron&categoria=frutas` y `GET /api/precios/categorias`.
+
+## Política de datos y términos
+`/privacidad` (política de tratamiento de datos, Ley 1581 de 2012) y `/terminos` (términos de uso y normas de la comunidad).
+El registro exige aceptarlos. Antes de abrir la app al público, define `RESPONSABLE` y `CONTACTO_CORREO`.
 
 ## Celular y computador
 El diseño se adapta solo: en el celular, menú abajo y una columna; en el computador (pantallas de 900 px o más), menú lateral,

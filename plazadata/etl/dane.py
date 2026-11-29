@@ -144,7 +144,7 @@ class DaneClient:
                     compatible = True
                     log.warning("dane_reintento_tls_compatible")
                 if intento < self.reintentos:
-                    self._dormir(self.espera_base_s * (2 ** (intento - 1)) + random.uniform(0, 1))   # retroceso exponencial con variación
+                    self._dormir(self.espera_base_s * (2 ** (intento - 1)) + random.uniform(0, 1))   # nosec B311: variación de espera, no criptografía
         raise ErrorServicioDane(f"El servicio del DANE falló tras {self.reintentos} intentos") from ultimo
 
 

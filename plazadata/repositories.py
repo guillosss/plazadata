@@ -191,7 +191,7 @@ class CuentasRepository:
             con.execute(text("DELETE FROM resena WHERE usuario_id = :i"), {"i": usuario_id})
             con.execute(text("UPDATE proveedor SET creado_por = NULL WHERE creado_por = :i"), {"i": usuario_id})
             for tabla in ("sesion", "canasta_item", "alerta"):
-                con.execute(text(f"DELETE FROM {tabla} WHERE usuario_id = :i"), {"i": usuario_id})   # nombres fijos, no del usuario
+                con.execute(text(f"DELETE FROM {tabla} WHERE usuario_id = :i"), {"i": usuario_id})   # nosec B608: nombres fijos del código
             con.execute(text("DELETE FROM usuario WHERE id = :i"), {"i": usuario_id})
 
     def contar_usuarios(self) -> int:

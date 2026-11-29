@@ -59,6 +59,9 @@ class Settings:
     actualizar_al_iniciar: bool = False
     #: Cada cuántas horas repetir la consulta mientras la app siga encendida (0 = solo al arrancar).
     actualizar_cada_horas: float = 24.0
+    #: Quién responde por los datos y cómo contactarlo (aparecen en la política de datos y los términos).
+    responsable: str = "el autor del proyecto PlazaData"
+    contacto: str = "el correo de contacto del proyecto (sin configurar)"
 
     @property
     def es_produccion(self) -> bool:
@@ -86,4 +89,6 @@ class Settings:
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
             actualizar_al_iniciar=os.getenv("ACTUALIZAR_DANE", "1").strip().lower() not in {"0", "no", "false"},
             actualizar_cada_horas=_numero(os.getenv("ACTUALIZAR_CADA_HORAS"), 24.0),
+            responsable=os.getenv("RESPONSABLE") or cls.responsable,
+            contacto=os.getenv("CONTACTO_CORREO") or cls.contacto,
         )
