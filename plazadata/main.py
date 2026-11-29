@@ -19,6 +19,7 @@ from .logging_conf import configurar_logging
 from .actualizacion import ActualizadorDane
 from .comunidad import ComunidadRepository, ComunidadService
 from .informes import InformesRepository, InformesService
+from .correo import EnviadorCorreo
 from .cuentas import CuentasService
 from .repositories import CuentasRepository, PreciosRepository, UsoRepository
 from .security import BodyLimitMiddleware, RateLimiter, RequestLogMiddleware, SecurityHeadersMiddleware
@@ -55,6 +56,8 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             await run_in_threadpool(_cargar_datos_iniciales, settings, engine)
         if settings.actualizar_al_iniciar:     # trae lo último del DANE sin hacer esperar a nadie
             actualizador.iniciar_en_segundo_plano(settings.actualizar_cada_horas)
+        if settings.es_produccion and not settings.correo_configurado:
+            log.warning("correo_sin_configurar")       # «olvidé mi contraseña» funciona con enlaces generados en /admin
         if settings.admin_key and not settings.admin_habilitado:
             log.warning("admin_key_demasiado_corta", extra={"minimo": LARGO_MINIMO_CLAVE_ADMIN})
         log.info("aplicacion_iniciada", extra={"version": __version__, "entorno": settings.entorno, "admin": settings.admin_habilitado})
@@ -73,6 +76,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.uso = UsoService(repo_uso, contar_cuentas=repo_cuentas.contar_usuarios)
     app.state.cuentas = CuentasService(repo_cuentas, reloj=ahora_utc)
     app.state.actualizador = actualizador
+    app.state.correo = EnviadorCorreo(settings)
     repo_comunidad = ComunidadRepository(engine)
     app.state.comunidad_repo = repo_comunidad
     app.state.comunidad = ComunidadService(repo_comunidad, reloj=ahora_utc,
@@ -88,6 +92,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         "registro": RateLimiter(maximo=5, ventana_s=3600),        # 5 cuentas nuevas por hora por IP
         "preferencias": RateLimiter(maximo=60, ventana_s=60),     # guardado de canasta y alertas
         "comunidad": RateLimiter(maximo=30, ventana_s=3600),      # proveedores, opiniones y reportes: 30 por hora por IP
+        "recuperar": RateLimiter(maximo=5, ventana_s=900),        # «olvidé mi contraseña»: 5 cada 15 minutos por IP
+        "recuperar_correo": RateLimiter(maximo=3, ventana_s=3600),  # y como máximo 3 correos por hora a una misma cuenta
+        "restablecer": RateLimiter(maximo=10, ventana_s=900),     # intentos de usar un enlace: 10 cada 15 minutos por IP
     }
 
     # El último middleware añadido es el más externo: el registro envuelve a todo lo demás.

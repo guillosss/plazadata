@@ -1,3 +1,3 @@
 """PlazaData: precios del SIPSA-DANE para restaurantes de Medellín."""
 
-__version__ = "0.6.4"
+__version__ = "0.6.5"

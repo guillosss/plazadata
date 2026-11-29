@@ -34,6 +34,10 @@ Copia `.env.example` como `.env` para desarrollo. Nunca subas `.env`.
 | `RESPONSABLE` | Responsable de los datos (aparece en `/privacidad` y `/terminos`) | sin configurar |
 | `CONTACTO_CORREO` | Correo de contacto para derechos de datos y reportes | sin configurar |
 | `ACTUALIZAR_CADA_HORAS` | Repetir la consulta mientras la app siga encendida (`0` = solo al arrancar) | `24` |
+| `URL_PUBLICA` | Dirección pública de la app, para los enlaces de recuperación (en Render se toma sola de `RENDER_EXTERNAL_URL`) | `http://127.0.0.1:8000` en desarrollo |
+| `SMTP_HOST`, `SMTP_PUERTO` | Servidor de correo para enviar los enlaces de recuperación (587 = STARTTLS, 465 = TLS) | sin definir = sin correo |
+| `SMTP_USUARIO`, `SMTP_CLAVE` | Credenciales del servidor de correo (secreto: solo en Render → Environment) | sin definir |
+| `SMTP_REMITENTE` | Remitente, por ejemplo `PlazaData <no-responder@tudominio.co>` | sin definir |
 
 Generar una clave: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
 
@@ -51,6 +55,19 @@ Rutas de la API (prefijo `/api/cuenta`): `POST /registro`, `POST /ingresar`, `PO
 Las tablas nuevas (`usuario`, `sesion`, `canasta_item`, `alerta`) se crean solas al arrancar; no hace falta borrar `sipsa.db`.
 
 Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
+
+### ¿Olvidaste tu contraseña?
+En **Iniciar sesión** → **¿Olvidaste tu contraseña?** la persona escribe su correo y recibe un enlace para crear una
+contraseña nueva. El enlace vence en 30 minutos, sirve una sola vez y, al usarlo, se cierran todas las sesiones de la cuenta.
+
+- **Con correo configurado** (`SMTP_*`): el enlace llega solo al correo. Sirve cualquier proveedor SMTP (por ejemplo,
+  una cuenta de Gmail con «contraseña de aplicación», Brevo o SendGrid).
+- **Sin correo configurado** (hoy): en `/admin` → **Recuperar acceso**, escribe el correo de la cuenta, genera el enlace
+  y envíaselo a la persona por un canal confiable (por ejemplo, WhatsApp a su número conocido).
+- **En desarrollo**, sin SMTP, el enlace aparece en la consola (`recuperacion_enlace_desarrollo`). En producción nunca se registra.
+
+Rutas: `POST /api/cuenta/recuperar` (siempre responde lo mismo, exista o no la cuenta), `POST /api/cuenta/restablecer`
+y `POST /api/admin/enlace-recuperacion`.
 
 ## Top 10 de la semana
 Pestaña **Top 10**: con los datos de la última semana publicada por el DANE muestra

@@ -76,12 +76,25 @@ Regla de dependencias: `api → services → repositories → db`. El dominio no
 | Caché de respuestas personalizadas | `/api/comunidad` y `/api/datos` se envían con `Cache-Control: no-store` y el service worker no las guarda. |
 | Supresión de datos | Al eliminar una cuenta se borran sus opiniones y reportes; los proveedores que agregó quedan sin autor. |
 
+## 3c. Recuperación de contraseña: decisiones de seguridad
+
+| Riesgo | Control |
+|---|---|
+| Saber qué correos tienen cuenta | `POST /recuperar` responde siempre lo mismo (202) y el correo sale en un hilo aparte, así que la respuesta tarda igual. |
+| Adivinar o robar el enlace | Token aleatorio de 256 bits; en la base solo su huella SHA-256; vence en 30 minutos; un solo uso; pedir uno nuevo anula el anterior. |
+| Enlace con dominio falso (envenenamiento de la cabecera Host) | El enlace se arma con `URL_PUBLICA` (o `RENDER_EXTERNAL_URL`), nunca con la cabecera Host de la petición. |
+| Token filtrado en logs o en el historial | Va después de `#` (el navegador no lo envía al servidor), la app lo borra de la barra de direcciones al leerlo, `Referrer-Policy: no-referrer`, y en producción nunca se registra. |
+| Usar el mismo enlace dos veces a la vez | El enlace se marca como usado en el mismo `UPDATE` que lo valida (`usada_en IS NULL`); el cambio de clave y el cierre de sesiones van en una sola transacción. |
+| Sesión robada que sigue viva | Al restablecer se cierran todas las sesiones de la cuenta. |
+| Llenar el buzón de alguien o abusar del endpoint | 5 solicitudes cada 15 minutos por IP, máximo 3 correos por hora a una misma cuenta y 10 intentos de restablecer cada 15 minutos por IP. CSRF: cabecera `X-PlazaData`. |
+| Enlace generado por el administrador | Solo con `X-Admin-Key`, respuesta `no-store`; se recomienda enviarlo únicamente por un canal confiable a la persona dueña de la cuenta. |
+
 ## 4. Lo que NO se implementó, y por qué
 
 - **JWT.** Las sesiones son tokens opacos guardados (como huella) en la base: se pueden revocar al cerrar sesión, algo que un JWT
   no permite sin una lista de revocación.
-- **Recuperación de contraseña y verificación del correo.** Requieren un servicio de envío de correo, que aún no existe
-  (es el mismo pendiente de las alertas por correo).
+- **Verificación del correo al registrarse.** El envío de correo ya existe para la recuperación, pero confirmar el correo al
+  crear la cuenta se deja para cuando el SMTP esté configurado en producción.
 - **Datos personales mínimos.** La cuenta solo pide correo, contraseña y, opcionalmente, el nombre del restaurante. Se pide la
   autorización de tratamiento de datos (Ley 1581 de 2012) y se ofrece eliminar la cuenta con todos sus datos.
 - **Base de datos asíncrona.** Las rutas son funciones síncronas que FastAPI ejecuta en un grupo de hilos, así que no bloquean el

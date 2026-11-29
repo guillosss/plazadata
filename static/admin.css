@@ -42,3 +42,4 @@ button.csv{margin-top:6px;background:none;color:#1f7a4d;padding:4px 0;font-size:
 .con-ojo input{padding-right:44px}
 .ojo{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;background:none;color:#6b7280;border-radius:8px}
 .ojo:hover{background:#f0f2f4;color:#1a1a1f}
+#recEnlace{width:min(560px,100%)} #recSalida{display:flex;gap:8px;flex-wrap:wrap} #recSalida[hidden]{display:none}

@@ -4,6 +4,8 @@ Decisiones de seguridad (ver ``docs/ARQUITECTURA_Y_SEGURIDAD.md``):
 - Contraseñas con Argon2id (``argon2-cffi``). Nunca se guarda ni se registra la contraseña.
 - La sesión es un token aleatorio de 256 bits en una cookie ``HttpOnly``; en la base solo se guarda su huella SHA-256.
 - Ingreso con correo inexistente y con contraseña errónea responden igual y tardan lo mismo (no revela qué correos existen).
+- Recuperación de contraseña: enlace aleatorio de 256 bits, de un solo uso, que vence a los 30 minutos; se guarda
+  solo su huella. Al usarlo se cierran todas las sesiones abiertas de la cuenta.
 """
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ from .repositories import CuentasRepository
 from .schemas import AlertaPref, Preferencias, RegistroIn, UsuarioOut
 
 DURACION_SESION = timedelta(days=30)
+DURACION_RECUPERACION = timedelta(minutes=30)
+LARGO_MAXIMO_TOKEN = 100
 
 
 class ErrorCuenta(Exception):
@@ -33,6 +37,17 @@ class CorreoYaRegistrado(ErrorCuenta):
 
 class CredencialesInvalidas(ErrorCuenta):
     pass
+
+
+class EnlaceInvalido(ErrorCuenta):
+    pass
+
+
+@dataclass(frozen=True)
+class EnlaceRecuperacion:
+    correo: str
+    token: str
+    expira_en: datetime
 
 
 def huella_token(token: str) -> str:
@@ -116,6 +131,25 @@ class CuentasService:
         except (VerifyMismatchError, VerificationError, InvalidHashError):
             raise CredencialesInvalidas("Contraseña incorrecta.") from None
         self._repo.eliminar_usuario(usuario_id)
+
+    # ------------------------------------------------------------ recuperación de contraseña
+    def crear_enlace_recuperacion(self, correo: str) -> Optional[EnlaceRecuperacion]:
+        """Crea un enlace para el correo, o ``None`` si no hay cuenta (la API responde igual en ambos casos)."""
+        usuario = self._repo.usuario_por_correo(correo)
+        if usuario is None:
+            return None
+        ahora = self._reloj()
+        token = secrets.token_urlsafe(32)
+        expira = ahora + DURACION_RECUPERACION
+        self._repo.crear_recuperacion(huella_token(token), usuario["id"], ahora, expira)
+        return EnlaceRecuperacion(correo=usuario["correo"], token=token, expira_en=expira)
+
+    def restablecer_clave(self, token: str, clave_nueva: str) -> None:
+        """Cambia la contraseña con un enlace válido. La clave ya viene validada por el esquema de entrada."""
+        if not token or len(token) > LARGO_MAXIMO_TOKEN:
+            raise EnlaceInvalido("El enlace no es válido o ya venció. Pide uno nuevo.")
+        if self._repo.restablecer_clave(huella_token(token), self._ph.hash(clave_nueva), self._reloj()) is None:
+            raise EnlaceInvalido("El enlace no es válido o ya venció. Pide uno nuevo.")
 
     # ------------------------------------------------------------ preferencias
     def leer_preferencias(self, usuario_id: int) -> Preferencias:

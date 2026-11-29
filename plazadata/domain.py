@@ -36,7 +36,7 @@ MAX_PRODUCTOS_POR_CONSULTA: int = 40
 EVENTOS: frozenset[str] = frozenset({
     "abrir_app", "completar_canasta", "agregar_insumo", "quitar_insumo", "cambiar_mercado", "ver_historico",
     "crear_alerta", "guardar_alertas", "abrir_comentario", "enviar_comentario", "instalar_app",
-    "crear_cuenta", "iniciar_sesion", "cerrar_sesion",
+    "crear_cuenta", "iniciar_sesion", "cerrar_sesion", "pedir_recuperacion", "restablecer_clave",
     "ver_top", "ver_proveedores", "ver_proveedor", "crear_proveedor", "publicar_resena", "reportar_resena",
 })
 

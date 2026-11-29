@@ -73,6 +73,16 @@ sesion = Table(
     Column("expira_en", DateTime, nullable=False),
     Index("ix_sesion_usuario", "usuario_id"),
 )
+recuperacion_clave = Table(
+    "recuperacion_clave", metadata,
+    # Enlaces de «olvidé mi contraseña»: de un solo uso, vencen a los 30 minutos y solo se guarda la huella SHA-256.
+    Column("huella_token", Text, primary_key=True),
+    Column("usuario_id", Integer, ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False),
+    Column("creada_en", DateTime, nullable=False),
+    Column("expira_en", DateTime, nullable=False),
+    Column("usada_en", DateTime),
+    Index("ix_recuperacion_usuario", "usuario_id"),
+)
 canasta_item = Table(
     "canasta_item", metadata,
     Column("usuario_id", Integer, ForeignKey("usuario.id", ondelete="CASCADE"), nullable=False),

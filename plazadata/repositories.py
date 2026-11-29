@@ -190,7 +190,7 @@ class CuentasRepository:
             con.execute(text("DELETE FROM reporte_resena WHERE resena_id IN (SELECT id FROM resena WHERE usuario_id = :i)"), {"i": usuario_id})
             con.execute(text("DELETE FROM resena WHERE usuario_id = :i"), {"i": usuario_id})
             con.execute(text("UPDATE proveedor SET creado_por = NULL WHERE creado_por = :i"), {"i": usuario_id})
-            for tabla in ("sesion", "canasta_item", "alerta"):
+            for tabla in ("sesion", "recuperacion_clave", "canasta_item", "alerta"):
                 con.execute(text(f"DELETE FROM {tabla} WHERE usuario_id = :i"), {"i": usuario_id})   # nosec B608: nombres fijos del código
             con.execute(text("DELETE FROM usuario WHERE id = :i"), {"i": usuario_id})
 
@@ -218,6 +218,34 @@ class CuentasRepository:
     def eliminar_sesiones_de(self, usuario_id: int) -> None:
         with self._engine.begin() as con:
             con.execute(text("DELETE FROM sesion WHERE usuario_id = :u"), {"u": usuario_id})
+
+    # ------------------------------------------------------------ recuperación de contraseña
+    def crear_recuperacion(self, huella: str, usuario_id: int, ahora: datetime, expira: datetime) -> None:
+        """Guarda un enlace nuevo y anula los anteriores del mismo usuario: solo sirve el último."""
+        with self._engine.begin() as con:
+            con.execute(text("DELETE FROM recuperacion_clave WHERE expira_en < :t OR usuario_id = :u"), {"t": ahora, "u": usuario_id})
+            con.execute(text("INSERT INTO recuperacion_clave (huella_token, usuario_id, creada_en, expira_en) VALUES (:h, :u, :t, :e)"),
+                        {"h": huella, "u": usuario_id, "t": ahora, "e": expira})
+
+    def restablecer_clave(self, huella: str, nuevo_hash: str, ahora: datetime) -> Optional[int]:
+        """Usa el enlace (una sola vez), cambia la contraseña y cierra todas las sesiones. Todo o nada.
+
+        El UPDATE con ``usada_en IS NULL`` marca el enlace en la misma instrucción que lo valida: si llegan dos
+        peticiones a la vez con el mismo enlace, solo una lo consigue.
+        """
+        with self._engine.begin() as con:
+            marcado = con.execute(text("""
+                UPDATE recuperacion_clave SET usada_en = :t
+                WHERE huella_token = :h AND usada_en IS NULL AND expira_en > :t
+            """), {"h": huella, "t": ahora})
+            if marcado.rowcount != 1:
+                return None
+            usuario_id = int(con.execute(text("SELECT usuario_id FROM recuperacion_clave WHERE huella_token = :h"),
+                                         {"h": huella}).scalar())
+            con.execute(text("UPDATE usuario SET hash_clave = :x WHERE id = :u"), {"x": nuevo_hash, "u": usuario_id})
+            con.execute(text("DELETE FROM sesion WHERE usuario_id = :u"), {"u": usuario_id})
+            con.execute(text("DELETE FROM recuperacion_clave WHERE usuario_id = :u"), {"u": usuario_id})
+            return usuario_id
 
     # ------------------------------------------------------------ preferencias
     def leer_preferencias(self, usuario_id: int) -> tuple[str, list[str], dict[str, tuple[float, bool]]]:

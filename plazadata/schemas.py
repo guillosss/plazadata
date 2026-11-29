@@ -110,6 +110,25 @@ class IngresoIn(_EntradaCuenta):
         return _limpiar_correo(v) if isinstance(v, str) else v
 
 
+class RecuperarIn(_EntradaCuenta):
+    correo: str = Field(max_length=254, pattern=_PATRON_CORREO)
+
+    @field_validator("correo", mode="before")
+    @classmethod
+    def _correo(cls, v: object) -> object:
+        return _limpiar_correo(v) if isinstance(v, str) else v
+
+
+class RestablecerIn(_EntradaCuenta):
+    token: str = Field(min_length=20, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
+    clave: str = Field(max_length=LARGO_MAXIMO_CLAVE)
+
+    @field_validator("clave")
+    @classmethod
+    def _clave(cls, v: str) -> str:
+        return _validar_clave(v)
+
+
 class EliminarCuentaIn(_EntradaCuenta):
     clave: str = Field(min_length=1, max_length=LARGO_MAXIMO_CLAVE)
 

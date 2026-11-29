@@ -27,3 +27,12 @@ services:
           property: connectionString
       - key: ADMIN_KEY
         generateValue: true   # Render genera una clave; verla en Environment y usarla en /admin
+      # Correo para «olvidé mi contraseña» (opcional). Sin estos valores, el enlace se genera en /admin → Recuperar acceso.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USUARIO
+        sync: false
+      - key: SMTP_CLAVE
+        sync: false
+      - key: SMTP_REMITENTE
+        sync: false

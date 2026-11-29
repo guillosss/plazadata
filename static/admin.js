@@ -13,6 +13,13 @@ async function pedir(ruta, metodo = "GET") {
   return r.status === 204 ? null : r.json();
 }
 
+async function enviar(ruta, cuerpo) {
+  const r = await fetch(ruta, { method: "POST", headers: { "X-Admin-Key": CLAVE, "Content-Type": "application/json" },
+    body: JSON.stringify(cuerpo), cache: "no-store" });
+  let datos = null; try { datos = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, datos };
+}
+
 // ---------------------------------------------------------------- piezas
 function tabla(id, cols, filas, opciones = {}) {
   TABLAS[id] = { cols, filas };
@@ -58,7 +65,7 @@ function descargarCsv(id) {
 function pintar(inf, res, reportadas) {
   const secciones = [["resumen", "Resumen"], ["metas", "Metas del piloto"], ["actividad", "Actividad"], ["retencion", "Retención"],
     ["frecuencia", "Frecuencia"], ["embudo", "Embudo"], ["horarios", "Horarios"], ["funciones", "Funciones y productos"],
-    ["comunidad", "Comunidad"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
+    ["comunidad", "Comunidad"], ["cuentas", "Recuperar acceso"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
   $("#datos").innerHTML = `
     <div class="barra-sup"><span class="sub">Generado: ${esc(inf.generado_en)} (hora de Colombia)</span>
       <span><button id="recargar" class="sec">Actualizar informe</button> <button id="imprimir" class="sec">Imprimir o guardar PDF</button></span></div>
@@ -102,6 +109,14 @@ function pintar(inf, res, reportadas) {
         <div class="acc">${r.oculta ? `<button class="sec" data-mod="restaurar" data-id="${r.id}">Restaurar (revisada)</button>` : `<button class="sec" data-mod="ocultar" data-id="${r.id}">Ocultar</button>`}</div></div>`).join("")
         : '<p class="sub">No hay opiniones reportadas.</p>'}</section>
 
+    <section id="s-cuentas"><h2>Recuperar acceso de un usuario</h2>
+      <p class="sub">Si un restaurante olvidó su contraseña y no le llega el correo, genera aquí su enlace. Vence en 30 minutos y sirve una sola vez.
+        Envíaselo solo a la persona dueña de la cuenta (por ejemplo, por WhatsApp a su número conocido); quien tenga el enlace puede cambiar la contraseña.</p>
+      <p><input id="recCorreo" type="email" maxlength="254" placeholder="correo@restaurante.com" autocomplete="off">
+        <button id="recGenerar">Generar enlace</button></p>
+      <p id="recMsg" class="sub" role="status"></p>
+      <p id="recSalida" hidden><input id="recEnlace" readonly> <button id="recCopiar" class="sec">Copiar</button></p></section>
+
     <section id="s-datos"><h2>Datos del DANE</h2>
       <div class="tarjetas">${inf.datos.map((k) => `<div class="t"><b>${k.valor === null ? esc(k.detalle) : num(k.valor, 1) + (k.detalle === "%" ? " %" : "")}</b><small>${esc(k.etiqueta)}</small>${k.valor !== null && k.detalle && k.detalle !== "%" ? `<em>${esc(k.detalle)}</em>` : ""}</div>`).join("")}</div>
       <p><button id="actualizarDane">Traer ahora los últimos datos del DANE</button> <span id="msgDane" class="sub"></span></p>
@@ -123,6 +138,21 @@ function pintar(inf, res, reportadas) {
   $("#actualizarDane").addEventListener("click", async () => {
     try { const r = await pedir("/api/admin/actualizar", "POST"); $("#msgDane").textContent = r.mensaje + " Puede tardar varios minutos; luego pulsa «Actualizar informe»."; }
     catch (e) { $("#msgDane").textContent = "No se pudo iniciar."; }
+  });
+  $("#recGenerar").addEventListener("click", async () => {
+    const correo = $("#recCorreo").value.trim(), msg = $("#recMsg");
+    $("#recSalida").hidden = true; msg.textContent = "";
+    if (!correo) { msg.textContent = "Escribe el correo de la cuenta."; return; }
+    let r = null; try { r = await enviar("/api/admin/enlace-recuperacion", { correo }); } catch (e) {}
+    if (!r) { msg.textContent = "Sin conexión."; return; }
+    if (!r.ok) { msg.textContent = r.status === 404 ? "No hay una cuenta con ese correo." : r.status === 422 ? "Escribe un correo válido." : (MENSAJES[r.status] || (r.datos && r.datos.detail) || "No se pudo generar."); return; }
+    $("#recEnlace").value = r.datos.enlace; $("#recSalida").hidden = false;
+    msg.textContent = `Enlace para ${r.datos.correo}. Vence: ${r.datos.vence_en}.`;
+  });
+  $("#recCopiar").addEventListener("click", async () => {
+    const campo = $("#recEnlace");
+    try { await navigator.clipboard.writeText(campo.value); $("#recMsg").textContent = "Enlace copiado."; }
+    catch (e) { campo.select(); }
   });
   document.querySelectorAll("[data-mod]").forEach((b) => b.addEventListener("click", async () => {
     try { await pedir(`/api/admin/opiniones/${b.dataset.id}/${b.dataset.mod}`, "POST"); cargarTodo(); } catch (e) { alert("No se pudo aplicar."); }

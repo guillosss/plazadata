@@ -696,6 +696,7 @@ async function cerrarSesion() {
 
 function vistaCuenta(aviso) {
   const banner = aviso ? `<div class="aviso">${esc(aviso)}</div>` : "";
+  if (modoCuenta === "restablecer") return vistaRestablecer(banner);   // también con una sesión abierta en este equipo
   if (estado.usuario) {
     const u = estado.usuario;
     $("#contenido").innerHTML = `<h1>Mi cuenta</h1>${banner}
@@ -737,6 +738,7 @@ function vistaCuenta(aviso) {
     });
     return;
   }
+  if (modoCuenta === "recuperar") return vistaRecuperar(banner);
   const reg = modoCuenta === "registro";
   $("#contenido").innerHTML = `<h1>${reg ? "Crear cuenta" : "Iniciar sesión"}</h1>${banner}
     <p class="sub">Con una cuenta, tu canasta y tus alertas te siguen a cualquier dispositivo, y cada persona del restaurante puede tener la suya. Sin cuenta, la app funciona igual y guarda todo solo en este dispositivo.</p>
@@ -751,8 +753,10 @@ function vistaCuenta(aviso) {
       ${reg ? '<label class="check"><input type="checkbox" id="fAcepta"><span>Acepto los <a href="/terminos" target="_blank" rel="noopener">términos de uso</a> y autorizo el tratamiento de mis datos según la <a href="/privacidad" target="_blank" rel="noopener">política de tratamiento de datos</a> (Ley 1581 de 2012). Puedo eliminar mi cuenta cuando quiera.</span></label>' : ""}
       <button class="btn" type="submit" id="fEnviar">${reg ? "Crear cuenta" : "Ingresar"}</button>
       <p class="error" id="fError" role="alert"></p>
-    </form>`;
+    </form>
+    ${reg ? "" : '<button class="enlace" id="btnOlvide">¿Olvidaste tu contraseña?</button>'}`;
   agregarOjos($("#contenido"));
+  const olv = $("#btnOlvide"); if (olv) olv.addEventListener("click", () => { modoCuenta = "recuperar"; vistaCuenta(); });
   document.querySelectorAll("[data-modo]").forEach((b) => b.addEventListener("click", () => { modoCuenta = b.dataset.modo; vistaCuenta(); }));
   $("#formCuenta").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -774,6 +778,73 @@ function vistaCuenta(aviso) {
     registrar(reg ? "crear_cuenta" : "iniciar_sesion");
     try { await sincronizarAlEntrar(); } catch (x) {}
     ir(estado.canasta === null ? "canasta" : "panel");
+  });
+}
+
+// ---------------------------------------------------------------- olvidé mi contraseña
+// El enlace del correo trae el token después de «#»: no viaja al servidor como parte de la URL ni queda en el historial.
+let tokenRestablecer = null;
+function leerTokenDeLaUrl() {
+  const m = /^#restablecer=([A-Za-z0-9_-]{20,100})$/.exec(location.hash);
+  if (location.hash.startsWith("#restablecer=")) history.replaceState(null, "", location.pathname);
+  return m ? m[1] : null;
+}
+function vistaRecuperar(banner) {
+  $("#contenido").innerHTML = `<h1>Recuperar contraseña</h1>${banner}
+    <p class="sub">Escribe el correo de tu cuenta. Te enviaremos un enlace para crear una contraseña nueva; vence en 30 minutos y sirve una sola vez.</p>
+    <form id="formRecuperar" novalidate>
+      <label class="etiqueta">Correo<input class="campo" type="email" id="rCorreo" maxlength="254" autocomplete="email"></label>
+      <button class="btn" type="submit" id="rEnviar">Enviar enlace</button>
+      <p class="error" id="rError" role="alert"></p>
+    </form>
+    <button class="enlace" id="btnVolverIngreso">Volver a iniciar sesión</button>`;
+  $("#btnVolverIngreso").addEventListener("click", () => { modoCuenta = "ingresar"; vistaCuenta(); });
+  $("#formRecuperar").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#rError"), correo = $("#rCorreo").value.trim();
+    err.textContent = "";
+    if (!correo) { err.textContent = "Escribe tu correo."; return; }
+    $("#rEnviar").disabled = true;
+    let r = null; try { r = await cuentaApi("POST", "recuperar", { correo }); } catch (x) {}
+    $("#rEnviar").disabled = false;
+    if (!r) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+    if (!r.ok) { err.textContent = mensajeError(r, "No se pudo enviar. Inténtalo de nuevo."); return; }
+    registrar("pedir_recuperacion");
+    modoCuenta = "ingresar";
+    vistaCuenta((r.datos && r.datos.mensaje) || "Si ese correo tiene una cuenta, te enviamos un enlace.");
+  });
+}
+function vistaRestablecer(banner) {
+  if (!tokenRestablecer) { modoCuenta = "recuperar"; return vistaRecuperar(banner); }
+  $("#contenido").innerHTML = `<h1>Crea una contraseña nueva</h1>${banner}
+    <p class="sub">Al guardarla se cerrará la sesión en todos los dispositivos donde tu cuenta estaba abierta.</p>
+    <form id="formRestablecer" novalidate>
+      <label class="etiqueta">Contraseña nueva (mínimo 10 caracteres)<input class="campo" type="password" id="nClave" maxlength="128" autocomplete="new-password"></label>
+      <label class="etiqueta">Repite la contraseña<input class="campo" type="password" id="nClave2" maxlength="128" autocomplete="new-password"></label>
+      <button class="btn" type="submit" id="nEnviar">Guardar contraseña</button>
+      <p class="error" id="nError" role="alert"></p>
+    </form>`;
+  agregarOjos($("#contenido"));
+  $("#formRestablecer").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = $("#nError"), clave = $("#nClave").value;
+    err.textContent = "";
+    if (clave.length < 10) { err.textContent = "La contraseña debe tener al menos 10 caracteres."; return; }
+    if (clave !== $("#nClave2").value) { err.textContent = "Las dos contraseñas no coinciden."; return; }
+    $("#nEnviar").disabled = true;
+    let r = null; try { r = await cuentaApi("POST", "restablecer", { token: tokenRestablecer, clave }); } catch (x) {}
+    $("#nEnviar").disabled = false;
+    if (!r) { err.textContent = "Sin conexión. Inténtalo de nuevo."; return; }
+    if (r.status === 400) {
+      tokenRestablecer = null; modoCuenta = "recuperar";
+      vistaCuenta("El enlace no es válido o ya venció. Pide uno nuevo."); return;
+    }
+    if (!r.ok) { err.textContent = mensajeError(r, "No se pudo guardar. Inténtalo de nuevo."); return; }
+    tokenRestablecer = null;
+    if (estado.usuario) { limpiarDatosLocales(); estado.usuario = null; pintarBotonCuenta(); }
+    registrar("restablecer_clave");
+    modoCuenta = "ingresar";
+    vistaCuenta("Listo: tu contraseña cambió. Inicia sesión con la nueva.");
   });
 }
 
@@ -807,6 +878,7 @@ $("#btnTitulo").addEventListener("click", () => ir("canasta"));
 $("#btnCuenta").addEventListener("click", () => ir("cuenta"));
 
 async function iniciar() {
+  tokenRestablecer = leerTokenDeLaUrl();
   try { estado.mercados = await api("/api/mercados"); } catch (e) { estado.mercados = [{ clave: "mayorista", etiqueta: "Central Mayorista" }]; }
   if (!estado.mercados.length) estado.mercados = [{ clave: "mayorista", etiqueta: "Central Mayorista" }];
   if (!estado.mercados.some((m) => m.clave === estado.mercado)) estado.mercado = estado.mercados[0].clave;
@@ -817,8 +889,14 @@ async function iniciar() {
   pintarBotonCuenta();
   cargarEstadoDatos();
   registrar("abrir_app");
+  if (tokenRestablecer) { modoCuenta = "restablecer"; ir("cuenta"); return; }
   ir(estado.canasta === null ? "canasta" : "panel");
 }
+// Si el enlace de recuperación se abre en una pestaña donde la app ya estaba abierta, solo cambia el «#».
+window.addEventListener("hashchange", () => {
+  const t = leerTokenDeLaUrl();
+  if (t) { tokenRestablecer = t; modoCuenta = "restablecer"; ir("cuenta"); }
+});
 // Al perder o recuperar la conexión se vuelve a pintar la pantalla (salvo mientras se edita la canasta).
 ["online", "offline"].forEach((ev) => window.addEventListener(ev, () => { if (["panel", "hist", "top", "alertas"].includes(estado.vista)) ir(estado.vista); }));
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

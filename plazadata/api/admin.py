@@ -5,6 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from ..correo import enlace_restablecer
+from ..schemas import RecuperarIn
 from ..informes import Informe
 from ..schemas import ResumenUso
 from ..security import requerir_admin
@@ -47,3 +49,19 @@ def moderar(resena_id: int, accion: str, request: Request) -> Response:
     if not request.app.state.comunidad_repo.moderar(resena_id, ocultar=accion == "ocultar"):
         raise HTTPException(status_code=404, detail="La opinión no existe.")
     return Response(status_code=204)
+
+
+@router.post("/enlace-recuperacion")
+def enlace_recuperacion(datos: RecuperarIn, request: Request) -> dict[str, Any]:
+    """Genera el enlace para que un usuario cree una contraseña nueva (cuando no hay correo configurado).
+
+    Envíaselo solo a la persona dueña de la cuenta, por un canal en el que confíes. Vence en 30 minutos.
+    """
+    settings = request.app.state.settings
+    if not settings.url_publica:
+        raise HTTPException(status_code=503, detail="Falta configurar URL_PUBLICA.")
+    enlace = request.app.state.cuentas.crear_enlace_recuperacion(datos.correo)
+    if enlace is None:
+        raise HTTPException(status_code=404, detail="No hay una cuenta con ese correo.")
+    return {"correo": enlace.correo, "enlace": enlace_restablecer(settings.url_publica, enlace.token),
+            "vence_en": enlace.expira_en.strftime("%Y-%m-%d %H:%M") + " UTC"}

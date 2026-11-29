@@ -62,10 +62,23 @@ class Settings:
     #: Quién responde por los datos y cómo contactarlo (aparecen en la política de datos y los términos).
     responsable: str = "el autor del proyecto PlazaData"
     contacto: str = "el correo de contacto del proyecto (sin configurar)"
+    #: Dirección pública de la app, para armar los enlaces de recuperación de contraseña.
+    #: Nunca se toma de la cabecera Host de la petición (un atacante podría cambiarla y recibir el enlace).
+    url_publica: str = ""
+    #: Servidor de correo (SMTP) para enviar los enlaces de recuperación. Sin él, el enlace se genera desde /admin.
+    smtp_host: str = ""
+    smtp_puerto: int = 587
+    smtp_usuario: str = ""
+    smtp_clave: str = field(default="", repr=False)
+    smtp_remitente: str = ""
 
     @property
     def es_produccion(self) -> bool:
         return self.entorno.lower() in {"produccion", "production", "prod"}
+
+    @property
+    def correo_configurado(self) -> bool:
+        return bool(self.smtp_host and self.smtp_remitente and self.url_publica)
 
     @property
     def admin_habilitado(self) -> bool:
@@ -80,10 +93,19 @@ class Settings:
             hops = max(0, int(os.getenv("PROXY_HOPS", "0")))
         except ValueError:
             hops = 0
+        try:
+            puerto = int(os.getenv("SMTP_PUERTO", "587"))
+        except ValueError:
+            puerto = 587
+        entorno = os.getenv("ENTORNO", "desarrollo")
+        # Render define RENDER_EXTERNAL_URL con la dirección pública del servicio.
+        url = (os.getenv("URL_PUBLICA") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+        if not url and entorno.lower() not in {"produccion", "production", "prod"}:
+            url = "http://127.0.0.1:8000"
         return cls(
             database_url=normalizar_url_bd(os.getenv("DATABASE_URL", "sqlite:///sipsa.db")),
             admin_key=os.getenv("ADMIN_KEY") or None,
-            entorno=os.getenv("ENTORNO", "desarrollo"),
+            entorno=entorno,
             proxy_hops=hops,
             hosts_permitidos=hosts,
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -91,4 +113,10 @@ class Settings:
             actualizar_cada_horas=_numero(os.getenv("ACTUALIZAR_CADA_HORAS"), 24.0),
             responsable=os.getenv("RESPONSABLE") or cls.responsable,
             contacto=os.getenv("CONTACTO_CORREO") or cls.contacto,
+            url_publica=url,
+            smtp_host=os.getenv("SMTP_HOST", "").strip(),
+            smtp_puerto=puerto,
+            smtp_usuario=os.getenv("SMTP_USUARIO", "").strip(),
+            smtp_clave=os.getenv("SMTP_CLAVE", ""),
+            smtp_remitente=os.getenv("SMTP_REMITENTE", "").strip(),
         )

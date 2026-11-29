@@ -1,4 +1,5 @@
-"""Rutas de cuentas: registro, ingreso, cierre de sesión, perfil, preferencias y eliminación de la cuenta.
+"""Rutas de cuentas: registro, ingreso, cierre de sesión, perfil, preferencias, recuperación de contraseña
+y eliminación de la cuenta.
 
 - La sesión viaja en la cookie ``pd_sesion`` (``HttpOnly``, ``SameSite=Lax`` y ``Secure`` en producción):
   el JavaScript de la página no puede leerla, así que un XSS no la puede robar.
@@ -7,13 +8,16 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from ..cuentas import DURACION_SESION, CorreoYaRegistrado, CredencialesInvalidas, CuentasService, SesionNueva
-from ..schemas import EliminarCuentaIn, IngresoIn, PerfilIn, Preferencias, RegistroIn, UsuarioOut
+from ..cuentas import (DURACION_RECUPERACION, DURACION_SESION, CorreoYaRegistrado, CredencialesInvalidas,
+                       CuentasService, EnlaceInvalido, SesionNueva)
+from ..schemas import (EliminarCuentaIn, IngresoIn, PerfilIn, Preferencias, RecuperarIn, RegistroIn,
+                       RestablecerIn, UsuarioOut)
 from ..security import RateLimiter, huella_ip, ip_cliente, limitar
 
 router = APIRouter(prefix="/api/cuenta", tags=["cuenta"])
@@ -80,6 +84,39 @@ def ingresar(datos: IngresoIn, request: Request, response: Response,
         raise HTTPException(status_code=401, detail=str(e)) from None
     _cookie(request, response, sesion)
     return sesion.usuario
+
+
+MENSAJE_RECUPERAR = ("Si ese correo tiene una cuenta, te enviamos un enlace para crear una contraseña nueva. "
+                     "Vence en 30 minutos. Revisa también la carpeta de spam.")
+
+
+@router.post("/recuperar", status_code=202, dependencies=[Depends(exigir_cabecera_csrf), Depends(limitar("recuperar"))])
+def recuperar(datos: RecuperarIn, request: Request, svc: CuentasService = Depends(servicio_cuentas)) -> dict[str, str]:
+    """«Olvidé mi contraseña». Responde lo mismo exista o no la cuenta, para no revelar qué correos están registrados."""
+    por_correo: RateLimiter = request.app.state.limitadores["recuperar_correo"]
+    # Tope por correo (huella, no el correo): nadie puede llenarle el buzón a otra persona con solicitudes.
+    if por_correo.permitir(hashlib.sha256(datos.correo.encode()).hexdigest()):
+        enlace = svc.crear_enlace_recuperacion(datos.correo)
+        if enlace is not None:
+            request.app.state.correo.enviar_recuperacion(enlace.correo, enlace.token,
+                                                         int(DURACION_RECUPERACION.total_seconds() // 60))
+    log.info("recuperacion_solicitada", extra={"ip": huella_ip(ip_cliente(request, request.app.state.settings.proxy_hops))})
+    return {"mensaje": MENSAJE_RECUPERAR}
+
+
+@router.post("/restablecer", status_code=204, dependencies=[Depends(exigir_cabecera_csrf), Depends(limitar("restablecer"))])
+def restablecer(datos: RestablecerIn, request: Request, svc: CuentasService = Depends(servicio_cuentas)) -> Response:
+    """Crea la contraseña nueva con el enlace del correo. Cierra todas las sesiones abiertas de la cuenta."""
+    ip = ip_cliente(request, request.app.state.settings.proxy_hops)
+    try:
+        svc.restablecer_clave(datos.token, datos.clave)
+    except EnlaceInvalido as e:
+        log.warning("restablecer_enlace_invalido", extra={"ip": huella_ip(ip)})
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    log.info("clave_restablecida", extra={"ip": huella_ip(ip)})
+    respuesta = Response(status_code=204)
+    _borrar_cookie(request, respuesta)
+    return respuesta
 
 
 @router.post("/salir", status_code=204, dependencies=[Depends(exigir_cabecera_csrf)])
