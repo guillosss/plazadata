@@ -57,7 +57,7 @@ Las tablas nuevas (`usuario`, `sesion`, `canasta_item`, `alerta`) se crean solas
 Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
 
 ### Datos de ejemplo (para presentar la comunidad en vivo)
-`cargar_demo.py` crea 4 restaurantes y 8 proveedores con opiniones. Los nombres y comentarios son realistas pero
+`cargar_demo.py` crea 12 restaurantes, 20 proveedores y unas 100 opiniones. Los nombres y comentarios son realistas pero
 **inventados** (no corresponden a negocios reales) y la app los identifica con la franja «Datos de ejemplo para la
 presentación». Las cuentas usan correos `@demo.plazadata.test` (dominio reservado: nadie puede registrarlo desde la app).
 La cuenta `demo1` trae canasta y alertas, y una opinión ofensiva queda oculta por reportes para mostrar la moderación.

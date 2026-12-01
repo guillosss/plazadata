@@ -21,10 +21,11 @@ def motor(tmp_path):
 
 def test_cargar_y_borrar(motor):
     r = cargar_demo.cargar(motor, "clave-demo-123")
-    assert r == {"restaurantes": 4, "proveedores": 8, "opiniones": len(cargar_demo.OPINIONES) + 1}
+    nr, np_ = len(cargar_demo.RESTAURANTES), len(cargar_demo.PROVEEDORES)
+    assert r == {"restaurantes": nr, "proveedores": np_, "opiniones": len(cargar_demo.OPINIONES) + 1}
     com = ComunidadRepository(motor)
     lista = com.listar("", None, "mejor", 50)
-    assert len(lista) == 8 and all(p["ejemplo"] for p in lista)            # la app muestra la franja «Datos de ejemplo»
+    assert len(lista) == np_ and all(p["ejemplo"] for p in lista)            # la app muestra la franja «Datos de ejemplo»
     with motor.connect() as con:
         assert con.execute(text("SELECT COUNT(*) FROM resena WHERE oculta = 1")).scalar() == 1   # la de la moderación
         assert not any("Demo" in n for (n,) in con.execute(text("SELECT nombre FROM proveedor")))
@@ -34,8 +35,8 @@ def test_cargar_y_borrar(motor):
     assert CuentasRepository(motor).contar_usuarios() == 0
     # Cargar dos veces no duplica
     cargar_demo.cargar(motor, "otra-clave-456")
-    assert len(com.listar("", None, "mejor", 50)) == 8
-    assert cargar_demo.borrar(motor) == (4, 8)
+    assert len(com.listar("", None, "mejor", 50)) == np_
+    assert cargar_demo.borrar(motor) == (nr, np_)
     with motor.connect() as con:
         for t in ("usuario", "proveedor", "resena", "reporte_resena", "canasta_item", "alerta"):
             assert con.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar() == 0, t
