@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from .comunidad import ComunidadRepository
-from .domain import MERCADOS
+from .domain import MERCADOS, PATRON_CORREO_DEMO
 from .repositories import fecha_iso
 
 UTC_COLOMBIA = timedelta(hours=-5)
@@ -121,7 +121,7 @@ class InformesRepository:
 
     def cuentas(self) -> list[tuple[Any, Optional[str]]]:
         with self._engine.connect() as con:
-            return [(f[0], f[1]) for f in con.execute(text("SELECT creado_en, nombre_restaurante FROM usuario"))]
+            return [(f[0], f[1]) for f in con.execute(text("SELECT creado_en, nombre_restaurante FROM usuario WHERE correo NOT LIKE :d"), {"d": PATRON_CORREO_DEMO})]
 
     def fechas_mercado(self, patron: str) -> list[str]:
         sql = text("""SELECT DISTINCT ps.fecha FROM precio_semanal ps JOIN mercado me ON me.id = ps.mercado_id
@@ -305,7 +305,8 @@ class InformesService:
                 Kpi(clave="promedio", etiqueta="Calificación promedio", valor=com["promedio"], detalle="de 5 estrellas"),
                 Kpi(clave="autores", etiqueta="Restaurantes que opinan", valor=com["restaurantes_que_opinan"]),
                 Kpi(clave="reportadas", etiqueta="Opiniones con reportes", valor=com["con_reportes"], detalle=f"{com['ocultas']} ocultas"),
-            ],
+            ] + ([Kpi(clave="demo", etiqueta="Datos de ejemplo (no cuentan en las cifras)", valor=com.get("demo_resenas", 0),
+                      detalle=f"opiniones · {com.get('demo_proveedores', 0)} proveedores de ejemplo")] if com.get("demo_resenas") or com.get("demo_proveedores") else []),
             mejores_proveedores=[Fila(etiqueta=f"{p['nombre']} ({p['n']} opiniones)", valor=round(float(p["promedio"]), 1))
                                  for p in mejores if p["promedio"] is not None],
             datos=[

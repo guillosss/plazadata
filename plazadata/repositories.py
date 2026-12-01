@@ -8,6 +8,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 
+from .domain import PATRON_CORREO_DEMO
+
 
 def fecha_iso(valor: Any) -> str:
     """SQLite devuelve texto y PostgreSQL un ``date``: se unifica a ``AAAA-MM-DD``."""
@@ -196,7 +198,7 @@ class CuentasRepository:
 
     def contar_usuarios(self) -> int:
         with self._engine.connect() as con:
-            return int(con.execute(text("SELECT COUNT(*) FROM usuario")).scalar() or 0)
+            return int(con.execute(text("SELECT COUNT(*) FROM usuario WHERE correo NOT LIKE :d"), {"d": PATRON_CORREO_DEMO}).scalar() or 0)
 
     # ------------------------------------------------------------ sesiones
     def crear_sesion(self, huella: str, usuario_id: int, ahora: datetime, expira: datetime) -> None:

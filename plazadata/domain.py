@@ -43,6 +43,11 @@ EVENTOS: frozenset[str] = frozenset({
 
 # ---------------------------------------------------------------- comunidad de proveedores
 #: Lista cerrada de categorías de proveedor.
+#: Cuentas de demostración (cargar_demo.py). Su dominio está reservado (.test), no se puede registrar desde la app
+#: y lo que publican no cuenta en los informes de /admin.
+DOMINIO_DEMO = "demo.plazadata.test"
+PATRON_CORREO_DEMO = "%@" + DOMINIO_DEMO
+
 CATEGORIAS_PROVEEDOR: dict[str, str] = {
     "frutas_verduras": "Frutas y verduras",
     "tuberculos": "Papa, yuca y plátano",

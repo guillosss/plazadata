@@ -228,3 +228,16 @@
     .hero p { font-size:14px; }
     nav button { flex-direction:row; justify-content:flex-start; gap:12px; font-size:15px; }
   }
+  /* Cabecera compacta: logo, «Mi canasta» y cuenta caben en una línea en celulares angostos */
+  .acciones { display:flex; align-items:center; gap:14px; }
+  .accion { white-space:nowrap; }
+  .accion.cuenta { max-width:140px; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width: 420px) {
+    header { padding-left:16px; padding-right:16px; }
+    .logo { font-size:18px; gap:7px; } .logo img { width:28px; height:28px; }
+    .acciones { gap:10px; } .accion { font-size:13px; } .accion.cuenta { max-width:104px; }
+  }
+  /* Datos de ejemplo (cargar_demo.py): una franja discreta, para que nadie los confunda con opiniones reales */
+  .franja-ejemplo { display:inline-block; margin:6px 0 4px; padding:4px 10px; border-radius:20px; background:#eef0f3; color:var(--gris);
+                    font-size:11.5px; font-weight:600; }
+  #pLista .franja-ejemplo { grid-column:1 / -1; justify-self:start; }

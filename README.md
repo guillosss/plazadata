@@ -56,6 +56,16 @@ Las tablas nuevas (`usuario`, `sesion`, `canasta_item`, `alerta`) se crean solas
 
 Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
 
+### Datos de ejemplo (para presentar la comunidad en vivo)
+`cargar_demo.py` crea 4 restaurantes y 8 proveedores con opiniones. Los nombres y comentarios son realistas pero
+**inventados** (no corresponden a negocios reales) y la app los identifica con la franja «Datos de ejemplo para la
+presentación». Las cuentas usan correos `@demo.plazadata.test` (dominio reservado: nadie puede registrarlo desde la app).
+La cuenta `demo1` trae canasta y alertas, y una opinión ofensiva queda oculta por reportes para mostrar la moderación.
+Lo que publican estas cuentas **no cuenta en los informes**; en /admin aparece aparte como «Datos de ejemplo».
+
+- En Render, desde Windows: `cargar_demo_render.bat` (muestra la contraseña; cambia en cada carga y cada carga parte de cero).
+- Para borrar todo después de la presentación: `cargar_demo_render.bat --borrar`.
+
 ### ¿Olvidaste tu contraseña?
 En **Iniciar sesión** → **¿Olvidaste tu contraseña?** la persona escribe su correo y recibe un enlace para crear una
 contraseña nueva. El enlace vence en 30 minutos, sirve una sola vez y, al usarlo, se cierran todas las sesiones de la cuenta.

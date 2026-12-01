@@ -457,7 +457,8 @@ async function vistaProveedores() {
     let lista = [];
     try { const r = await fetch("/api/comunidad/proveedores?" + qs.toString()); if (!r.ok) throw new Error(); lista = await r.json(); }
     catch (e) { $("#pLista").innerHTML = '<p class="vacio">No se pudo cargar la comunidad. Revisa tu conexión.</p>'; return; }
-    $("#pLista").innerHTML = lista.length ? lista.map((p) => `<button class="prov" data-id="${p.id}">
+    const franja = lista.some((p) => p.ejemplo) ? '<p class="franja-ejemplo">Incluye datos de ejemplo para la presentación</p>' : "";
+    $("#pLista").innerHTML = lista.length ? franja + lista.map((p) => `<button class="prov" data-id="${p.id}">
         <b>${esc(p.nombre)}</b><small>${esc(p.categoria_etiqueta)}${p.zona ? " · " + esc(p.zona) : ""}</small>
         <span class="calif">${promedioTxt(p)}</span></button>`).join("")
       : `<p class="vacio">${f.q || f.categoria ? "No encontramos proveedores con ese filtro." : "Todavía no hay proveedores. ¡Agrega el primero!"}</p>`;
@@ -534,6 +535,7 @@ async function vistaProveedor(aviso) {
   let h = `<button class="enlace" id="volverProv">← Proveedores</button>
     ${aviso ? `<div class="aviso">${esc(aviso)}</div>` : ""}
     <h1>${esc(p.nombre)}</h1><p class="sub">${esc(p.categoria_etiqueta)}${p.zona ? " · " + esc(p.zona) : ""}</p>
+    ${p.ejemplo ? '<p class="franja-ejemplo">Datos de ejemplo para la presentación</p>' : ""}
     <div class="resumen-calif"><div class="grande">${p.promedio === undefined || p.promedio === null ? "–" : p.promedio.toLocaleString("es-CO", { minimumFractionDigits: 1 })}
       <small>${p.resenas} ${p.resenas === 1 ? "opinión" : "opiniones"}</small></div>
       <div class="barras">${["5", "4", "3", "2", "1"].map((e) => [e, d.distribucion[e] || 0]).map(([e, n]) => `<div class="barra"><span>${e}★</span><i><b data-w="${Math.round(n / total * 100)}"></b></i><span>${n}</span></div>`).join("")}</div></div>

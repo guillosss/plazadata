@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from .domain import CATEGORIAS_PROVEEDOR, MOTIVOS_REPORTE, REPORTES_PARA_OCULTAR, ErrorDominio, nombre_clave
+from .domain import CATEGORIAS_PROVEEDOR, MOTIVOS_REPORTE, PATRON_CORREO_DEMO, REPORTES_PARA_OCULTAR, ErrorDominio, nombre_clave
 from .repositories import escapar_like
 from .schemas import ProveedorDetalle, ProveedorIn, ProveedorOut, ResenaIn, ResenaOut
 
@@ -56,12 +56,14 @@ class ComunidadRepository:
 
     _SELECT_PROVEEDOR = """
         SELECT p.id, p.nombre, p.categoria, p.zona, p.creado_en,
-               COUNT(r.id) AS n, AVG(r.estrellas * 1.0) AS promedio
+               COUNT(r.id) AS n, AVG(r.estrellas * 1.0) AS promedio,
+               MAX(CASE WHEN uc.correo LIKE :demo THEN 1 ELSE 0 END) AS ejemplo
         FROM proveedor p LEFT JOIN resena r ON r.proveedor_id = p.id AND r.oculta = 0
+             LEFT JOIN usuario uc ON uc.id = p.creado_por
     """
 
     def listar(self, q: str, categoria: Optional[str], orden: str, limite: int) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {"n": limite}
+        params: dict[str, Any] = {"n": limite, "demo": PATRON_CORREO_DEMO}
         donde = []
         if q:
             donde.append("p.nombre_clave LIKE :q ESCAPE '\\'")
@@ -77,7 +79,7 @@ class ComunidadRepository:
     def proveedor(self, proveedor_id: int) -> Optional[dict[str, Any]]:
         sql = self._SELECT_PROVEEDOR + " WHERE p.id = :i GROUP BY p.id, p.nombre, p.categoria, p.zona, p.creado_en"
         with self._engine.connect() as con:
-            f = con.execute(text(sql), {"i": proveedor_id}).mappings().fetchone()
+            f = con.execute(text(sql), {"i": proveedor_id, "demo": PATRON_CORREO_DEMO}).mappings().fetchone()
         return dict(f) if f else None
 
     def id_por_clave(self, clave: str) -> Optional[int]:
@@ -182,16 +184,25 @@ class ComunidadRepository:
 
     # ------------------------------------------------------------ métricas para los informes
     def metricas(self) -> dict[str, Any]:
+        # Los datos de demostración (cuentas @demo.plazadata.test) no cuentan en los informes.
+        demo = "(SELECT id FROM usuario WHERE correo LIKE :d)"
+        p = {"d": PATRON_CORREO_DEMO}
         with self._engine.connect() as con:
-            proveedores = int(con.execute(text("SELECT COUNT(*) FROM proveedor")).scalar() or 0)
+            proveedores = int(con.execute(text(
+                f"SELECT COUNT(*) FROM proveedor WHERE creado_por IS NULL OR creado_por NOT IN {demo}"), p).scalar() or 0)
             resenas, promedio, autores = con.execute(text(
-                "SELECT COUNT(*), AVG(estrellas * 1.0), COUNT(DISTINCT usuario_id) FROM resena WHERE oculta = 0")).fetchone()
-            ocultas = int(con.execute(text("SELECT COUNT(*) FROM resena WHERE oculta = 1")).scalar() or 0)
+                f"SELECT COUNT(*), AVG(estrellas * 1.0), COUNT(DISTINCT usuario_id) FROM resena WHERE oculta = 0 AND usuario_id NOT IN {demo}"),
+                p).fetchone()
+            ocultas = int(con.execute(text(f"SELECT COUNT(*) FROM resena WHERE oculta = 1 AND usuario_id NOT IN {demo}"), p).scalar() or 0)
             pendientes = int(con.execute(text(
-                "SELECT COUNT(DISTINCT rr.resena_id) FROM reporte_resena rr")).scalar() or 0)
-            fechas = [f[0] for f in con.execute(text("SELECT creado_en FROM resena"))]
+                f"SELECT COUNT(DISTINCT rr.resena_id) FROM reporte_resena rr JOIN resena r ON r.id = rr.resena_id WHERE r.usuario_id NOT IN {demo}"),
+                p).scalar() or 0)
+            fechas = [f[0] for f in con.execute(text(f"SELECT creado_en FROM resena WHERE usuario_id NOT IN {demo}"), p)]
+            demo_prov = int(con.execute(text(f"SELECT COUNT(*) FROM proveedor WHERE creado_por IN {demo}"), p).scalar() or 0)
+            demo_res = int(con.execute(text(f"SELECT COUNT(*) FROM resena WHERE usuario_id IN {demo}"), p).scalar() or 0)
         return {"proveedores": proveedores, "resenas": int(resenas or 0), "promedio": round(float(promedio), 2) if promedio else None,
-                "restaurantes_que_opinan": int(autores or 0), "ocultas": ocultas, "con_reportes": pendientes, "fechas_resenas": fechas}
+                "restaurantes_que_opinan": int(autores or 0), "ocultas": ocultas, "con_reportes": pendientes, "fechas_resenas": fechas,
+                "demo_proveedores": demo_prov, "demo_resenas": demo_res}
 
 
 class ComunidadService:
@@ -205,7 +216,8 @@ class ComunidadService:
     def _salida(f: dict[str, Any]) -> ProveedorOut:
         return ProveedorOut(id=f["id"], nombre=f["nombre"], categoria=f["categoria"],
                             categoria_etiqueta=CATEGORIAS_PROVEEDOR.get(f["categoria"], "Otros"), zona=f["zona"],
-                            promedio=round(float(f["promedio"]), 1) if f["promedio"] is not None else None, resenas=int(f["n"]))
+                            promedio=round(float(f["promedio"]), 1) if f["promedio"] is not None else None, resenas=int(f["n"]),
+                            ejemplo=bool(f.get("ejemplo")))
 
     def _exigir_nombre(self, usuario_id: int) -> None:
         if not self._nombre_restaurante(usuario_id):

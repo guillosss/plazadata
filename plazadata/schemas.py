@@ -7,6 +7,8 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .domain import DOMINIO_DEMO
+
 _PATRON_CLIENTE = r"^[A-Za-z0-9-]{8,64}$"
 
 
@@ -81,6 +83,13 @@ class RegistroIn(_EntradaCuenta):
     @classmethod
     def _correo(cls, v: object) -> object:
         return _limpiar_correo(v) if isinstance(v, str) else v
+
+    @field_validator("correo")
+    @classmethod
+    def _no_demo(cls, v: str) -> str:
+        if v.endswith("@" + DOMINIO_DEMO):
+            raise ValueError("Ese dominio de correo está reservado")
+        return v
 
     @field_validator("clave")
     @classmethod
@@ -231,6 +240,7 @@ class ProveedorOut(BaseModel):
     zona: Optional[str] = None
     promedio: Optional[float] = None
     resenas: int
+    ejemplo: bool = False          # creado por las cuentas de datos de ejemplo (cargar_demo.py)
 
 
 class ResenaOut(BaseModel):
