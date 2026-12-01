@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from .comunidad import ComunidadRepository
+from .modelos import ModelosRepository, comparar_con_ingenuo, veredicto
 from .domain import CATEGORIAS_ALIMENTO, CATEGORIAS_PROVEEDOR, MERCADOS, PATRON_CORREO_DEMO, PREFIJO_CLIENTE_EJEMPLO, categoria_de
 from .repositories import fecha_iso
 
@@ -141,6 +142,41 @@ class Mercado(BaseModel):
     criterios_top: list[Fila]
 
 
+class FilaModelo(BaseModel):
+    producto: str
+    mercado: str
+    modelo: Optional[str]
+    error_modelo: Optional[float]
+    error_ingenuo: Optional[float]
+    cobertura: Optional[float]
+    veredicto: str
+    cambio_ultimo: Optional[float]
+    cambio_tipico: Optional[float]
+    z: Optional[float]
+    inusual: bool
+    pronostico: Optional[float]
+    inferior: Optional[float]
+    superior: Optional[float]
+
+
+class ModelosIA(BaseModel):
+    """Resultados del último entrenamiento (entrenar_modelos.py): pronóstico ETS y variaciones inusuales."""
+    entrenado: bool
+    generado_en: Optional[str] = None
+    fecha_dato: Optional[str] = None
+    series: int = 0
+    con_pronostico: int = 0
+    error_modelo: Optional[float] = None
+    error_ingenuo: Optional[float] = None
+    cobertura: Optional[float] = None
+    gana: int = 0
+    empata: int = 0
+    pierde: int = 0
+    inusuales: list[FilaModelo] = []
+    volatiles: list[FilaModelo] = []
+    precision: list[FilaModelo] = []
+
+
 class Informe(BaseModel):
     generado_en: str
     kpis: list[Kpi]
@@ -159,6 +195,7 @@ class Informe(BaseModel):
     datos: list[Kpi]
     actualizaciones: list[Actualizacion]
     mercado: Mercado
+    modelos: ModelosIA = ModelosIA(entrenado=False)
     con_ejemplo: bool = False
     nota: str
 
@@ -231,12 +268,34 @@ def cobertura_semanas(fechas: list[str], anio: int) -> Optional[float]:
 
 class InformesService:
     def __init__(self, repo: InformesRepository, comunidad: ComunidadRepository, historial: Callable[[], list[dict[str, Any]]],
-                 actualizando: Callable[[], bool], reloj: Callable[[], datetime]) -> None:
+                 actualizando: Callable[[], bool], reloj: Callable[[], datetime], modelos: Optional[ModelosRepository] = None) -> None:
+        self._modelos = modelos
         self._repo = repo
         self._comunidad = comunidad
         self._historial = historial
         self._actualizando = actualizando
         self._reloj = reloj
+
+    def _modelos_ia(self) -> ModelosIA:
+        filas = self._modelos.todos() if self._modelos else []
+        if not filas:
+            return ModelosIA(entrenado=False)
+        etiqueta = {m.clave: m.etiqueta for m in MERCADOS.values()}
+        modelos = [FilaModelo(producto=f["producto"], mercado=etiqueta.get(f["mercado"], f["mercado"]), modelo=f["modelo"],
+                              error_modelo=f["error_modelo"], error_ingenuo=f["error_ingenuo"], cobertura=f["cobertura"],
+                              veredicto=veredicto(f["error_modelo"], f["error_ingenuo"]), cambio_ultimo=f["cambio_ultimo"],
+                              cambio_tipico=f["cambio_tipico"], z=f["z"], inusual=bool(f["inusual"]), pronostico=f["precio"],
+                              inferior=f["inferior"], superior=f["superior"]) for f in filas]
+        probadas = [{"error_modelo": m.error_modelo, "error_ingenuo": m.error_ingenuo} for m in modelos if m.error_modelo is not None]
+        media = lambda v: round(sum(v) / len(v), 2) if v else None  # noqa: E731
+        return ModelosIA(
+            entrenado=True, generado_en=_texto_fecha(_a_colombia(max(f["generado_en"] for f in filas))), fecha_dato=_texto_fecha(max(f["fecha_dato"] for f in filas)),
+            series=len(modelos), con_pronostico=len(probadas),
+            error_modelo=media([p["error_modelo"] for p in probadas]), error_ingenuo=media([p["error_ingenuo"] for p in probadas]),
+            cobertura=media([m.cobertura for m in modelos if m.cobertura is not None]), **comparar_con_ingenuo(probadas),
+            inusuales=sorted((m for m in modelos if m.inusual), key=lambda m: -abs(m.z or 0)),
+            volatiles=sorted((m for m in modelos if m.cambio_tipico is not None), key=lambda m: -(m.cambio_tipico or 0))[:15],
+            precision=sorted((m for m in modelos if m.error_modelo is not None), key=lambda m: (m.error_modelo or 0) - (m.error_ingenuo or 0)))
 
     def generar(self, con_ejemplo: bool = False) -> Informe:
         ahora = _a_colombia(self._reloj())
@@ -390,7 +449,7 @@ class InformesService:
             actualizaciones=[Actualizacion(origen=h["origen"], iniciada_en=str(_a_colombia(h["iniciada_en"]))[:16], estado=h["estado"],
                                            filas=h["filas"], ultima_fecha=fecha_iso(h["ultima_fecha"]) if h["ultima_fecha"] else None,
                                            semanas_nuevas=h["semanas_nuevas"], mensaje=h["mensaje"]) for h in historial],
-            mercado=mercado, con_ejemplo=con_ejemplo,
+            mercado=mercado, modelos=self._modelos_ia(), con_ejemplo=con_ejemplo,
             nota="Horas en Colombia (UTC-5). Usuarios = navegadores con un identificador aleatorio: no se sabe quién es cada persona. "
                  "Una persona que usa dos dispositivos cuenta como dos usuarios.",
         )
@@ -532,3 +591,7 @@ def calcular_mercado(repo: InformesRepository, eventos: list[tuple[str, str, Opt
     return Mercado(hallazgos=hallazgos, proveedores=proveedores, demanda=demanda[:30], categorias=categorias, zonas=zonas,
                    criterios_top=[Fila(etiqueta=k, valor=v, pct=_pct(v, sum(criterios.values()))) for k, v in criterios.most_common()])
 
+
+
+def _texto_fecha(v: Any) -> str:
+    return v.isoformat(sep=" ", timespec="minutes")[:16] if isinstance(v, datetime) else str(v)[:16]

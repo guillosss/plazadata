@@ -25,9 +25,11 @@ async function enviar(ruta, cuerpo) {
 function tabla(id, cols, filas, opciones = {}) {
   TABLAS[id] = { cols, filas };
   const celda = (f, c) => { const v = typeof c[1] === "function" ? c[1](f) : f[c[1]]; return c[2] === "html" ? v : esc(v); };
-  const cuerpo = filas.length ? filas.map((f) => `<tr>${cols.map((c) => `<td>${celda(f, c)}</td>`).join("")}</tr>`).join("")
+  const visibles = opciones.mostrar ? filas.slice(0, opciones.mostrar) : filas;   // el CSV siempre lleva todas
+  const cuerpo = filas.length ? visibles.map((f) => `<tr>${cols.map((c) => `<td>${celda(f, c)}</td>`).join("")}</tr>`).join("")
     : `<tr><td colspan="${cols.length}">Sin datos todavía</td></tr>`;
   return `<div class="tabla"><table><thead><tr>${cols.map((c) => `<th>${esc(c[0])}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table>
+    ${visibles.length < filas.length ? `<p class="sub">Se muestran ${visibles.length} de ${filas.length} filas; el CSV las trae todas.</p>` : ""}
     ${opciones.sinCsv ? "" : `<button class="csv" data-csv="${id}">Descargar CSV</button>`}</div>`;
 }
 function barras(filas, sufijo = "") {
@@ -66,7 +68,7 @@ function descargarCsv(id) {
 function pintar(inf, res, reportadas) {
   const secciones = [["resumen", "Resumen"], ["metas", "Metas del piloto"], ["actividad", "Actividad"], ["retencion", "Retención"],
     ["frecuencia", "Frecuencia"], ["embudo", "Embudo"], ["horarios", "Horarios"], ["funciones", "Funciones y productos"],
-    ["comunidad", "Comunidad"], ["mercado", "Inteligencia de mercado"], ["cuentas", "Recuperar acceso"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
+    ["comunidad", "Comunidad"], ["mercado", "Inteligencia de mercado"], ["modelos", "Modelos de IA"], ["cuentas", "Recuperar acceso"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
   $("#datos").innerHTML = `
     <div class="barra-sup"><span class="sub">Generado: ${esc(inf.generado_en)} (hora de Colombia)</span>
       <span><label class="interruptor"><input type="checkbox" id="conEjemplo" ${CON_EJEMPLO ? "checked" : ""}> Incluir datos de ejemplo</label>
@@ -141,6 +143,38 @@ function pintar(inf, res, reportadas) {
       <div class="dos"><div><h3>Proveedores por zona</h3>
         ${tabla("zonas", [["Zona", "zona"], ["Proveedores", "proveedores"], ["Opiniones", "opiniones"], ["Promedio ★", (f) => num(f.promedio, 2)]], inf.mercado.zonas)}</div>
         <div><h3>Qué buscan en el Top 10</h3>${inf.mercado.criterios_top.length ? barras(inf.mercado.criterios_top) : '<p class="sub">Sin consultas todavía.</p>'}</div></div>
+    </section>
+
+    <section id="s-modelos"><h2>Modelos de IA: pronóstico y variaciones inusuales</h2>
+      ${!inf.modelos.entrenado ? '<p class="sub">Aún no se han entrenado. Ejecuta <b>entrenar_modelos.py</b> (o actualizar_render.bat) en tu computador.</p>' : `
+      <p class="sub">Entrenados el ${esc(inf.modelos.generado_en)} con datos del DANE hasta el ${esc(inf.modelos.fecha_dato)}. Usan solo precios oficiales (no datos de ejemplo).
+        <b>Pronóstico:</b> suavizamiento exponencial (ETS, statsmodels) con selección automática del modelo por AICc.
+        <b>Variaciones inusuales:</b> puntuación z robusta (mediana y MAD) de la variación semanal frente a la historia de cada producto.</p>
+      <div class="tarjetas">
+        ${[["Series analizadas", inf.modelos.series], ["Con pronóstico", inf.modelos.con_pronostico],
+           ["Error medio del modelo", num(inf.modelos.error_modelo, 2) + " %"], ["Error del método ingenuo", num(inf.modelos.error_ingenuo, 2) + " %"],
+           ["Cobertura del rango 80 %", num(inf.modelos.cobertura, 1) + " %"], ["Inusuales esta semana", inf.modelos.inusuales.length]]
+          .map(([e, v]) => `<div class="t"><b>${esc(String(v))}</b><small>${esc(e)}</small></div>`).join("")}
+      </div>
+      <p>Frente al método ingenuo («la próxima semana cuesta lo mismo que esta»), el modelo <b>gana en ${inf.modelos.gana}</b>, <b>empata en ${inf.modelos.empata}</b>
+        y <b>pierde en ${inf.modelos.pierde}</b> series (backtesting de 8 semanas a una semana). Lectura honesta: a una semana los precios mayoristas se comportan
+        casi como una caminata aleatoria; el aporte principal es el <b>rango probable</b>, que acierta en el ${num(inf.modelos.cobertura, 1)} % de las semanas, y la detección de anomalías.</p>
+
+      <h3>Variaciones inusuales de la última semana</h3>
+      <p class="sub">Candidatas a alerta para los usuarios y a contenido: el cambio es atípico para ese producto (|z| ≥ 3,5 y al menos 5 %).</p>
+      ${tabla("variaciones_inusuales", [["Producto", "producto"], ["Mercado", "mercado"], ["Cambio semanal %", (f) => num(f.cambio_ultimo, 1)],
+        ["Lo normal ± %", (f) => num(f.cambio_tipico, 1)], ["z robusta", (f) => num(f.z, 1)]], inf.modelos.inusuales)}
+
+      <div class="dos"><div><h3>Productos más volátiles</h3>
+        ${tabla("productos_volatiles", [["Producto", "producto"], ["Mercado", "mercado"], ["Cambio típico ± %", (f) => num(f.cambio_tipico, 1)]], inf.modelos.volatiles)}</div>
+        <div><h3>Cómo leer el pronóstico</h3><p class="sub">Cada serie se prueba pronosticando sus últimas 8 semanas como si no se conocieran.
+          «Gana» si su error es al menos 0,1 puntos menor que el del método ingenuo. La app le muestra al usuario ese veredicto, sin exagerar la precisión.</p></div></div>
+
+      <h3>Precisión por producto</h3>
+      <p class="sub">Ordenada de donde más gana el modelo a donde más pierde.</p>
+      ${tabla("precision_modelos", [["Producto", "producto"], ["Mercado", "mercado"], ["Modelo", "modelo"], ["Error modelo %", (f) => num(f.error_modelo, 2)],
+        ["Error ingenuo %", (f) => num(f.error_ingenuo, 2)], ["Cobertura %", (f) => num(f.cobertura, 1)], ["Veredicto", "veredicto"],
+        ["Pronóstico próx. semana", (f) => num(f.pronostico, 0)], ["Rango inferior", (f) => num(f.inferior, 0)], ["Rango superior", (f) => num(f.superior, 0)]], inf.modelos.precision, { mostrar: 15 })}`}
     </section>
 
     <section id="s-cuentas"><h2>Recuperar acceso de un usuario</h2>

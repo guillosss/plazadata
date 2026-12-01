@@ -18,6 +18,7 @@ from .errors import registrar_manejadores
 from .logging_conf import configurar_logging
 from .actualizacion import ActualizadorDane
 from .comunidad import ComunidadRepository, ComunidadService
+from .modelos import ModelosRepository
 from .informes import InformesRepository, InformesService
 from .correo import EnviadorCorreo
 from .cuentas import CuentasService
@@ -72,7 +73,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
 
     app.state.settings = settings
     app.state.engine = engine
-    app.state.precios = PreciosService(repo_precios)
+    app.state.precios = PreciosService(repo_precios, ModelosRepository(engine))
     app.state.uso = UsoService(repo_uso, contar_cuentas=repo_cuentas.contar_usuarios)
     app.state.cuentas = CuentasService(repo_cuentas, reloj=ahora_utc)
     app.state.actualizador = actualizador
@@ -82,7 +83,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.comunidad = ComunidadService(repo_comunidad, reloj=ahora_utc,
                                            nombre_restaurante=app.state.cuentas.nombre_restaurante)
     app.state.informes = InformesService(InformesRepository(engine), repo_comunidad, historial=actualizador.repo.historial,
-                                         actualizando=lambda: actualizador.actualizando, reloj=ahora_utc)
+                                         actualizando=lambda: actualizador.actualizando, reloj=ahora_utc, modelos=ModelosRepository(engine))
     app.state.limitadores = {
         "lectura": RateLimiter(maximo=240, ventana_s=60),         # consultas de precios
         "eventos": RateLimiter(maximo=120, ventana_s=60),         # medición de uso

@@ -4,7 +4,7 @@ Las tablas se declaran con SQLAlchemy Core, así el mismo esquema sirve para SQL
 """
 from __future__ import annotations
 
-from sqlalchemy import (Column, Date, DateTime, ForeignKey, Index, Integer, MetaData, Numeric,
+from sqlalchemy import (Column, Date, DateTime, Float, ForeignKey, Index, Integer, MetaData, Numeric,
                         PrimaryKeyConstraint, Table, Text, UniqueConstraint, create_engine)
 from sqlalchemy.engine import Engine
 
@@ -112,6 +112,36 @@ actualizacion = Table(
     Column("ultima_fecha", Date),                      # última semana disponible tras actualizar
     Column("semanas_nuevas", Integer),
     Column("mensaje", Text),                           # resumen del error (sin datos sensibles)
+)
+
+# ---------------------------------------------------------------- modelos de IA (los escribe entrenar_modelos.py)
+modelo_precio = Table(
+    "modelo_precio", metadata,
+    Column("producto", Text, nullable=False),
+    Column("mercado", Text, nullable=False),           # "mayorista" o "minorista"
+    Column("fecha_dato", Date, nullable=False),        # última semana con la que se entrenó
+    Column("modelo", Text),                            # ETS elegido por AICc (vacío si la historia es corta)
+    Column("error_modelo", Float),                     # MAPE % del backtesting a una semana
+    Column("error_ingenuo", Float),                    # MAPE % del método ingenuo en las mismas semanas
+    Column("cobertura", Float),                        # % de semanas de prueba dentro del rango del 80 %
+    Column("pruebas", Integer, nullable=False),
+    Column("cambio_ultimo", Float),
+    Column("cambio_tipico", Float),
+    Column("z", Float),                                # puntuación z robusta del último cambio
+    Column("inusual", Integer, nullable=False),
+    Column("generado_en", DateTime, nullable=False),
+    PrimaryKeyConstraint("producto", "mercado"),
+)
+pronostico_precio = Table(
+    "pronostico_precio", metadata,
+    Column("producto", Text, nullable=False),
+    Column("mercado", Text, nullable=False),
+    Column("horizonte", Integer, nullable=False),      # 1 = próxima semana
+    Column("fecha", Date, nullable=False),
+    Column("precio", Float, nullable=False),
+    Column("inferior", Float, nullable=False),         # rango del 80 %
+    Column("superior", Float, nullable=False),
+    PrimaryKeyConstraint("producto", "mercado", "horizonte"),
 )
 
 # ---------------------------------------------------------------- comunidad de proveedores

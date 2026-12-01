@@ -297,6 +297,8 @@ class PrecioOut(BaseModel):
     fecha_anterior: Optional[str] = None
     variacion_pct: Optional[float] = None
     desactualizado: Optional[bool] = None
+    inusual: Optional[bool] = None           # variación atípica para este producto (detección de anomalías)
+    variacion_tipica: Optional[float] = None  # mediana de |variación semanal| histórica
 
 
 class PuntoHistorico(BaseModel):
@@ -304,6 +306,32 @@ class PuntoHistorico(BaseModel):
     promedio: float
     minimo: float
     maximo: float
+
+
+class PuntoPronostico(BaseModel):
+    fecha: str
+    precio: float
+    inferior: float
+    superior: float
+
+
+class PronosticoOut(BaseModel):
+    """Pronóstico del modelo de IA y su precisión comprobada con las últimas semanas (backtesting)."""
+    producto: str
+    mercado: str
+    modelo: str
+    puntos: list[PuntoPronostico]
+    nivel_confianza: int
+    error_modelo: Optional[float]
+    error_ingenuo: Optional[float]
+    cobertura: Optional[float]
+    pruebas: int
+    veredicto: str                 # gana / empata / pierde frente al método ingenuo
+    fecha_dato: str
+    generado_en: str
+    inusual: bool
+    variacion_tipica: Optional[float]
+    z: Optional[float]
 
 
 class PrecioMercado(BaseModel):

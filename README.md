@@ -66,6 +66,22 @@ También simula el uso anónimo de 60 navegadores durante 8 semanas (identificad
 cada cuenta. En /admin, el interruptor **«Incluir datos de ejemplo»** los suma al informe y muestra una franja amarilla que
 avisa que son simulados; los CSV descargados así terminan en `_DATOS_DE_EJEMPLO`. Apagado, el informe muestra solo lo real.
 
+### Modelos de IA: pronóstico y variaciones inusuales
+`entrenar_modelos.py` (o `entrenar_modelos_render.bat` en Windows) entrena, con los precios del DANE, una serie por producto y
+mercado. Corre en tu computador y guarda los resultados en las tablas `modelo_precio` y `pronostico_precio`; Render solo los
+lee, así que no consume memoria en el plan gratuito. `actualizar_render.bat` lo ejecuta solo después de cada actualización.
+
+- **Pronóstico (4 semanas):** suavizamiento exponencial ETS (statsmodels) sobre el logaritmo del precio; para cada serie se
+  elige automáticamente, por AICc, entre nivel simple y tendencia amortiguada. Rango probable del 80 %.
+- **Precisión comprobada:** backtesting de las últimas 8 semanas frente al método ingenuo (repetir el último precio) y
+  cobertura del rango. Resultado con los datos de 2026: error medio 4,4 % frente a 4,2 % del ingenuo (gana en 29 series,
+  empata en 214, pierde en 90) y cobertura del 82 %. A una semana los precios mayoristas se comportan casi como una caminata
+  aleatoria, así que la app muestra en cada producto si el modelo gana o no, sin exagerar la precisión.
+- **Variaciones inusuales:** puntuación z robusta (mediana y MAD) del último cambio semanal frente a la historia del producto;
+  se marca si |z| ≥ 3,5 y el cambio es de al menos 5 %. Aparece en el panel (⚡ inusual) y en /admin.
+
+Instalación, solo la primera vez: `python -m pip install -r requirements-modelos.txt`.
+
 ### Inteligencia de mercado (/admin)
 Sección con lo que la información acumulada permite decidir, todo agregado y anónimo (Ley 1581): hallazgos en lenguaje de
 decisión, ranking de proveedores (promedio bayesiano y sellos Destacado / Recomendado / Regular / En observación), demanda

@@ -7,9 +7,10 @@ from typing import Any, Callable, Optional, Sequence
 
 from .domain import (CANASTA_DEFECTO, CATEGORIAS_ALIMENTO, EVENTOS, MAX_PRODUCTOS_POR_CONSULTA, MERCADOS, ErrorDominio,
                      EventoNoPermitido, categoria_de, obtener_mercado, unidad_de, variacion_pct)
+from .modelos import NIVEL_CONFIANZA, ModelosRepository
 from .repositories import PreciosRepository, UsoRepository
 from .schemas import (ComentarioIn, ComentarioOut, ComparacionOut, EventoConteo, EventoIn, MercadoOut, PrecioMercado,
-                      PrecioOut, PuntoHistorico, ResumenUso, Salud, SemanaUso, TopItem, TopOut, UsuarioUso)
+                      PrecioOut, PronosticoOut, PuntoHistorico, PuntoPronostico, ResumenUso, Salud, SemanaUso, TopItem, TopOut, UsuarioUso)
 
 UTC_COLOMBIA = timedelta(hours=-5)   # Colombia no tiene horario de verano
 
@@ -19,7 +20,8 @@ def ahora_utc() -> datetime:
 
 
 class PreciosService:
-    def __init__(self, repo: PreciosRepository) -> None:
+    def __init__(self, repo: PreciosRepository, modelos: Optional[ModelosRepository] = None) -> None:
+        self._modelos = modelos
         self._repo = repo
 
     def salud(self) -> Salud:
@@ -46,6 +48,7 @@ class PreciosService:
         nombres = nombres[:MAX_PRODUCTOS_POR_CONSULTA]
         ultima_mercado, _ = self._repo.resumen_mercado(m.patron)
         por_producto = self._repo.ultimos_dos(nombres, m.patron)
+        senales = self._senales(nombres, m.clave)
         salida: list[PrecioOut] = []
         for nombre in nombres:
             u = unidad_de(nombre)
@@ -55,6 +58,7 @@ class PreciosService:
                 continue
             fecha, minimo, maximo, promedio = filas[0]
             anterior = filas[1] if len(filas) > 1 else None
+            sen = senales.get(nombre) if senales.get(nombre, {}).get("fecha") == fecha else None   # solo si el modelo vio esta semana
             salida.append(PrecioOut(
                 producto=nombre, categoria=categoria_de(nombre), disponible=True, mercado=m.clave, unidad=u.etiqueta, unidad_codigo=u.codigo,
                 fecha=fecha, minimo=minimo, maximo=maximo, promedio=promedio,
@@ -63,8 +67,31 @@ class PreciosService:
                 variacion_pct=variacion_pct(promedio, anterior[3] if anterior else None),
                 # El último dato del producto es anterior a la última semana cargada del mercado.
                 desactualizado=bool(ultima_mercado and fecha < ultima_mercado),
+                inusual=sen["inusual"] if sen else None,
+                variacion_tipica=sen["cambio_tipico"] if sen else None,
             ))
         return salida
+
+    def _senales(self, nombres: Sequence[str], mercado: str) -> dict[str, dict[str, Any]]:
+        if self._modelos is None:
+            return {}
+        try:
+            return self._modelos.senales(nombres, mercado)
+        except Exception:  # noqa: BLE001 - los modelos son un extra: si fallan, los precios se muestran igual
+            return {}
+
+    def pronostico(self, producto: str, mercado: str) -> Optional[PronosticoOut]:
+        m = obtener_mercado(mercado)
+        if self._modelos is None:
+            return None
+        d = self._modelos.pronostico(producto.strip(), m.clave)
+        if d is None:
+            return None
+        return PronosticoOut(producto=producto.strip(), mercado=m.clave, modelo=d["modelo"],
+                             puntos=[PuntoPronostico(**p) for p in d["puntos"]], nivel_confianza=round(NIVEL_CONFIANZA * 100),
+                             error_modelo=d["error_modelo"], error_ingenuo=d["error_ingenuo"], cobertura=d["cobertura"],
+                             pruebas=d["pruebas"], veredicto=d["veredicto"], fecha_dato=d["fecha_dato"], generado_en=d["generado_en"],
+                             inusual=d["inusual"], variacion_tipica=d["cambio_tipico"], z=d["z"])
 
     def historico(self, producto: str, semanas: int, mercado: str) -> list[PuntoHistorico]:
         m = obtener_mercado(mercado)

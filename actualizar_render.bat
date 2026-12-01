@@ -16,4 +16,9 @@ echo ==== %date% %time% >> "%USERPROFILE%\plazadata_actualizacion.log"
 python actualizar_sipsa.py >> "%USERPROFILE%\plazadata_actualizacion.log" 2>&1
 set RESULTADO=%errorlevel%
 echo Resultado: %RESULTADO% >> "%USERPROFILE%\plazadata_actualizacion.log"
+REM Después de actualizar, reentrena los modelos de IA (pronóstico y variaciones inusuales). Si falla, los precios ya quedaron.
+if "%RESULTADO%"=="0" (
+  python entrenar_modelos.py >> "%USERPROFILE%\plazadata_actualizacion.log" 2>&1
+  echo Modelos de IA: %errorlevel% >> "%USERPROFILE%\plazadata_actualizacion.log"
+)
 endlocal & exit /b %RESULTADO%

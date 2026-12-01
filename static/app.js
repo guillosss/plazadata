@@ -73,10 +73,14 @@ const bannerConexion = () => estado.sinConexion ? '<div class="aviso ambar">Sin 
 function tendencia(p) {
   if (p.variacion_pct === null || p.variacion_pct === undefined) return '<span class="igual">–</span>';
   const v = p.variacion_pct;
-  if (v > 0) return `<span class="sube">↑ ${pct(v)}</span>`;
-  if (v < 0) return `<span class="baja">↓ ${pct(Math.abs(v))}</span>`;
+  const ia = p.inusual ? '<span class="inusual" title="Variación inusual para este producto">⚡ inusual</span>' : "";
+  if (v > 0) return `<span class="sube">↑ ${pct(v)}</span>${ia}`;
+  if (v < 0) return `<span class="baja">↓ ${pct(Math.abs(v))}</span>${ia}`;
   return `<span class="igual">→ ${pct(0)}</span>`;
 }
+// Detección de anomalías (modelo de IA): la variación es atípica frente a la historia de ESE producto.
+const avisoInusual = (p) => `<div class="aviso inusual-aviso"><b>⚡ Variación inusual:</b> ${esc(p.producto)} ${p.variacion_pct > 0 ? "subió" : "bajó"} ${pct(Math.abs(p.variacion_pct))} esta semana;
+  lo normal para este producto es ±${pct(p.variacion_tipica)} por semana.</div>`;
 function alertasActivas() {
   return estado.precios.filter((p) => {
     const a = estado.alertas[p.producto];
@@ -179,6 +183,7 @@ function vistaPanel() {
   alertasActivas().forEach((p) => {
     h += `<div class="aviso alerta">Alerta: ${esc(p.producto)} varió ${pct(p.variacion_pct)} (tu umbral: ${umbralValido(estado.alertas[p.producto].umbral)}%)</div>`;
   });
+  ok.filter((p) => p.inusual && p.variacion_tipica !== null && p.variacion_tipica !== undefined).forEach((p) => { h += avisoInusual(p); });
   h += '<table><thead><tr><th>Insumo</th><th class="num">Mín.</th><th class="num">Máx.</th><th class="num">Tendencia</th></tr></thead><tbody>';
   estado.precios.forEach((p) => {
     const unidad = p.unidad_codigo !== "kg" ? `<span class="viejo">${esc(p.unidad)}</span>` : "";
@@ -201,34 +206,69 @@ function vistaPanel() {
   $("#btnComentar").addEventListener("click", () => abrirComentario("panel"));
 }
 
+// ---------------------------------------------------------------- pronóstico (modelo de IA) en el histórico
+function tarjetaPronostico(pron, ult) {
+  if (!pron) return "";
+  const q = pron.puntos[0];
+  const cambio = (q.precio - ult.promedio) / ult.promedio * 100;
+  const direccion = Math.abs(cambio) < 1 ? "se mantenga cerca de" : cambio > 0 ? "suba a cerca de" : "baje a cerca de";
+  const precision = {
+    gana: `En las últimas ${pron.pruebas} semanas el modelo se equivocó en promedio un <b>${pct(pron.error_modelo)}</b>, menos que el método simple de repetir el último precio (${pct(pron.error_ingenuo)}).`,
+    empata: `En las últimas ${pron.pruebas} semanas el modelo acertó igual que el método simple de repetir el último precio (error de ${pct(pron.error_modelo)}): el valor está sobre todo en el rango.`,
+    pierde: `En este producto el modelo no supera al método simple de repetir el último precio (error de ${pct(pron.error_modelo)} frente a ${pct(pron.error_ingenuo)}): tómalo como referencia y fíjate en el rango.`,
+  }[pron.veredicto] || "";
+  return `<div class="card pronostico"><div class="pron-tit">✦ Pronóstico con IA · semana del ${fechaCorta(q.fecha)}</div>
+    <p>Lo más probable es que el precio promedio ${direccion} <b>${cop(q.precio)}</b>, entre <b>${cop(q.inferior)}</b> y <b>${cop(q.superior)}</b> (rango del ${pron.nivel_confianza} %).</p>
+    <p class="tenue">${precision} El precio real cayó dentro del rango en el ${pct(pron.cobertura || 0)} de esas semanas.
+      Modelo: ${esc(pron.modelo)}, elegido automáticamente. Es una estimación, no una garantía.</p></div>`;
+}
+
 // ---------------------------------------------------------------- vista: histórico (ambos mercados en una gráfica)
 async function vistaHist() {
   if (!estado.producto) { $("#contenido").innerHTML = '<p class="vacio">Agrega un insumo a tu canasta para ver su histórico.</p>'; return; }
   $("#contenido").innerHTML = '<p class="vacio">Cargando…</p>';
   const pedir = (m) => api(`/api/precios/historico?producto=${encodeURIComponent(estado.producto)}&semanas=${encodeURIComponent(estado.semanas)}&mercado=${encodeURIComponent(m)}`).catch(() => null);
   const claves = estado.mercados.map((m) => m.clave);
-  const [series, comp] = await Promise.all([
+  const [series, comp, pronosticos] = await Promise.all([
     Promise.all(claves.map(pedir)),
     api("/api/precios/comparar?producto=" + encodeURIComponent(estado.producto)).catch(() => null),
+    Promise.all(claves.map((m) => api(`/api/precios/pronostico?producto=${encodeURIComponent(estado.producto)}&mercado=${encodeURIComponent(m)}`).catch(() => null))),
   ]);
   const por = {}; claves.forEach((c, i) => { por[c] = series[i]; });
   const conDatos = claves.filter((c) => por[c] && por[c].length);
   if (!conDatos.length) { $("#contenido").innerHTML = '<h1>' + esc(estado.producto) + '</h1><p class="vacio">No hay datos de este producto.</p>'; return; }
   const mostrado = conDatos.includes(estado.mercado) ? estado.mercado : conDatos[0];
   const base = por[mostrado], ult = base[base.length - 1];
-  const todos = conDatos.flatMap((c) => por[c].map((d) => d.promedio));
+  // pronóstico del mercado mostrado, solo si el modelo se entrenó con la última semana publicada
+  const pron0 = pronosticos[claves.indexOf(mostrado)];
+  const pron = pron0 && pron0.fecha_dato === ult.fecha && pron0.puntos.length ? pron0 : null;
+  const H_PRON = pron ? pron.puntos.length : 0;
+  const todos = conDatos.flatMap((c) => por[c].map((d) => d.promedio)).concat(pron ? pron.puntos.flatMap((q) => [q.inferior, q.superior]) : []);
   const mn = Math.min(...todos), mx = Math.max(...todos), rango = (mx - mn) || 1;
+  const hist = conDatos.flatMap((c) => por[c].map((d) => d.promedio)), hMin = Math.min(...hist), hMax = Math.max(...hist);   // etiquetas: solo datos reales
   const W = 334, H = 190, L = 12, R = 12, T = 28, B = 34;
   const X = (i, n) => L + (n === 1 ? 0 : i * (W - L - R) / (n - 1));
   const Y = (v) => T + (H - T - B) * (1 - (v - mn) / rango);
   const colores = { mayorista: "#1f7a4d", minorista: "#c2680a" };
   const mayor = Math.max(...conDatos.map((c) => por[c].length));
+  const n = mayor + H_PRON;
   const lineas = conDatos.map((c) => {
-    const s = por[c], pts = s.map((d, i) => `${X(i + (mayor - s.length), mayor).toFixed(1)},${Y(d.promedio).toFixed(1)}`).join(" ");
+    const s = por[c], pts = s.map((d, i) => `${X(i + (mayor - s.length), n).toFixed(1)},${Y(d.promedio).toFixed(1)}`).join(" ");
     const ultimo = s[s.length - 1];
     return `<polyline points="${pts}" fill="none" stroke="${colores[c]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${c === "minorista" ? 'stroke-dasharray="7 5"' : ""}/>
-      <circle cx="${X(mayor - 1, mayor)}" cy="${Y(ultimo.promedio)}" r="5" fill="${colores[c]}" stroke="#fff" stroke-width="2"/>`;
+      <circle cx="${X(mayor - 1, n)}" cy="${Y(ultimo.promedio)}" r="5" fill="${colores[c]}" stroke="#fff" stroke-width="2"/>`;
   }).join("");
+  let capaPron = "";
+  if (pron) {
+    const x0 = X(mayor - 1, n), xs = pron.puntos.map((_, i) => X(mayor + i, n));
+    const banda = [`${x0},${Y(ult.promedio)}`, ...pron.puntos.map((q, i) => `${xs[i].toFixed(1)},${Y(q.superior).toFixed(1)}`),
+      ...pron.puntos.map((q, i) => `${xs[i].toFixed(1)},${Y(q.inferior).toFixed(1)}`).reverse()].join(" ");
+    const linea = [`${x0},${Y(ult.promedio)}`, ...pron.puntos.map((q, i) => `${xs[i].toFixed(1)},${Y(q.precio).toFixed(1)}`)].join(" ");
+    capaPron = `<rect x="${x0}" y="${T}" width="${W - R - x0}" height="${H - T - B}" fill="#7c3aed" opacity="0.05"/>
+      <polygon points="${banda}" fill="#7c3aed" opacity="0.18"/>
+      <polyline points="${linea}" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="3 4" stroke-linecap="round"/>
+      <text x="${W - R}" y="${T + 12}" font-size="10" fill="#7c3aed" text-anchor="end">pronóstico IA</text>`;
+  }
   const largo = por[conDatos.reduce((a, c) => (por[c].length > por[a].length ? c : a), conDatos[0])];
   const chips = [4, 8, 12].map((n) => `<button class="chip ${estado.semanas === n ? "act" : ""}" data-sem="${n}">${n} sem</button>`).join("");
   const unidad = (estado.precios.find((p) => p.producto === estado.producto) || {}).unidad || (comp && comp.unidad) || "COP/kg";
@@ -245,14 +285,15 @@ async function vistaHist() {
     <div class="seg">${chips}</div>
     <div class="card"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Precio promedio semanal de ${esc(estado.producto)}">
       <line x1="${L}" x2="${W - R}" y1="${T}" y2="${T}" stroke="#e4e6ea"/><line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#e4e6ea"/>
-      <text x="${L}" y="${T - 8}" font-size="10" fill="#6b7280">promedio máx. ${cop(mx)}</text>
-      <text x="${W - R}" y="${H - B - 6}" font-size="10" fill="#6b7280" text-anchor="end">promedio mín. ${cop(mn)}</text>
-      ${lineas}
+      <text x="${L}" y="${T - 8}" font-size="10" fill="#6b7280">promedio máx. ${cop(hMax)}</text>
+      <text x="${pron ? L : W - R}" y="${H - B - 6}" font-size="10" fill="#6b7280" text-anchor="${pron ? "start" : "end"}">promedio mín. ${cop(hMin)}</text>
+      ${capaPron}${lineas}
       <text x="${L}" y="${H - 12}" font-size="10" fill="#6b7280">${mesCorto(largo[0].fecha)}</text>
-      <text x="${W - R}" y="${H - 12}" font-size="10" fill="#6b7280" text-anchor="end">${mesCorto(largo[largo.length - 1].fecha)}</text>
+      <text x="${W - R}" y="${H - 12}" font-size="10" fill="#6b7280" text-anchor="end">${mesCorto(pron ? pron.puntos[pron.puntos.length - 1].fecha : largo[largo.length - 1].fecha)}</text>
     </svg></div>
     <div class="leyenda">${conDatos.map((c) => `<span><i class="l-${c}"></i>${esc(ETIQUETA[c])}: ${cop(por[c][por[c].length - 1].promedio)}</span>`).join("")}</div>
     ${nota}
+    ${tarjetaPronostico(pron, ult)}
     ${selectorMercado()}
     <div class="stats"><div class="stat"><small>Mín. vigente · ${esc(ETIQUETA[mostrado])}</small><b>${cop(ult.minimo)}</b></div><div class="stat"><small>Máx. vigente · ${esc(ETIQUETA[mostrado])}</small><b>${cop(ult.maximo)}</b></div></div>
     <p class="sub">Último dato publicado: ${fechaCorta(ult.fecha)} · promedio ${cop(ult.promedio)}</p>

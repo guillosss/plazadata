@@ -241,3 +241,10 @@
   .franja-ejemplo { display:inline-block; margin:6px 0 4px; padding:4px 10px; border-radius:20px; background:#eef0f3; color:var(--gris);
                     font-size:11.5px; font-weight:600; }
   #pLista .franja-ejemplo { grid-column:1 / -1; justify-self:start; }
+/* modelos de IA: pronóstico y variaciones inusuales */
+.inusual{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:9px;background:#f3e8ff;color:#6d28d9;font-size:11px;font-weight:700;white-space:nowrap}
+.aviso.inusual-aviso{background:#f5f0ff;border-color:#c4b5fd;color:#4c1d95}
+.card.pronostico{border:1px solid #ddd6fe;background:#faf7ff}
+.card.pronostico p{margin:6px 0}
+.pron-tit{font-weight:700;color:#6d28d9;font-size:14px}
+.card.pronostico .tenue{font-size:14px;line-height:1.45}

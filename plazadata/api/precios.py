@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from fastapi import Request
 
-from ..schemas import ComparacionOut, EstadoDatos, MercadoOut, PrecioOut, PuntoHistorico, Salud, TopOut
+from ..schemas import ComparacionOut, EstadoDatos, MercadoOut, PrecioOut, PronosticoOut, PuntoHistorico, Salud, TopOut
 from ..security import limitar
 from ..services import PreciosService
 from .deps import servicio_precios
@@ -51,6 +51,16 @@ def precios_historico(producto: str = _Producto, semanas: int = Query(default=12
                       svc: PreciosService = Depends(servicio_precios)) -> List[PuntoHistorico]:
     """Serie semanal de un producto (lista vacía si no hay datos en ese mercado)."""
     return svc.historico(producto, semanas, mercado)
+
+
+@router.get("/precios/pronostico", response_model=PronosticoOut)
+def precios_pronostico(producto: str = _Producto, mercado: str = _Mercado,
+                       svc: PreciosService = Depends(servicio_precios)) -> PronosticoOut:
+    """Pronóstico de las próximas 4 semanas (modelo ETS) con su rango del 80 % y su precisión comprobada."""
+    p = svc.pronostico(producto, mercado)
+    if p is None:
+        raise HTTPException(status_code=404, detail="Aún no hay pronóstico para este producto")
+    return p
 
 
 @router.get("/precios/top", response_model=TopOut, response_model_exclude_none=True)
