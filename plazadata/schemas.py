@@ -267,6 +267,7 @@ class MercadoOut(BaseModel):
 
 class PrecioOut(BaseModel):
     producto: str
+    categoria: str = "otros"
     disponible: bool
     mercado: str
     unidad: str

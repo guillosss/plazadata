@@ -51,12 +51,12 @@ class PreciosService:
             u = unidad_de(nombre)
             filas = por_producto.get(nombre)
             if not filas:
-                salida.append(PrecioOut(producto=nombre, disponible=False, mercado=m.clave, unidad=u.etiqueta, unidad_codigo=u.codigo))
+                salida.append(PrecioOut(producto=nombre, categoria=categoria_de(nombre), disponible=False, mercado=m.clave, unidad=u.etiqueta, unidad_codigo=u.codigo))
                 continue
             fecha, minimo, maximo, promedio = filas[0]
             anterior = filas[1] if len(filas) > 1 else None
             salida.append(PrecioOut(
-                producto=nombre, disponible=True, mercado=m.clave, unidad=u.etiqueta, unidad_codigo=u.codigo,
+                producto=nombre, categoria=categoria_de(nombre), disponible=True, mercado=m.clave, unidad=u.etiqueta, unidad_codigo=u.codigo,
                 fecha=fecha, minimo=minimo, maximo=maximo, promedio=promedio,
                 promedio_anterior=anterior[3] if anterior else None,
                 fecha_anterior=anterior[0] if anterior else None,

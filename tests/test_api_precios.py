@@ -28,7 +28,7 @@ def test_ultimo_respeta_el_orden_y_quita_repetidos(cliente):
 def test_minorista_y_producto_sin_datos(cliente):
     r = {p["producto"]: p for p in cliente.get("/api/precios/ultimo", params={"producto": ["Papa capira", "Aguacate Hass"], "mercado": "minorista"}).json()}
     assert r["Papa capira"]["promedio"] == 3653
-    assert r["Aguacate Hass"] == {"producto": "Aguacate Hass", "disponible": False, "mercado": "minorista", "unidad": "COP/kg", "unidad_codigo": "kg"}
+    assert r["Aguacate Hass"] == {"producto": "Aguacate Hass", "categoria": "frutas", "disponible": False, "mercado": "minorista", "unidad": "COP/kg", "unidad_codigo": "kg"}
 
 
 def test_unidades_y_dato_viejo(cliente):

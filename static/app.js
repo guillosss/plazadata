@@ -13,6 +13,11 @@ const cop = (n) => "$ " + Math.round(n).toLocaleString("es-CO");
 const pct = (n) => n.toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
 const fechaCorta = (iso) => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 const mesCorto = (iso) => { const [, m, d] = iso.split("-"); return `${parseInt(d)} ${["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][parseInt(m) - 1]}`; };
+// Ilustraciones propias (SVG en /static/img): íconos por categoría de alimento y encabezados de cada sección.
+const CAT_VALIDA = /^[a-z_]{2,20}$/;
+const icoCat = (c, cls = "ico-cat") => `<img class="${cls}" src="/static/img/cat/${CAT_VALIDA.test(c || "") ? c : "otros"}.svg" alt="" width="28" height="28">`;
+const hero = (titulo, sub, img, extra = "") => `<section class="hero"><div class="hero-txt"><h1>${titulo}</h1>${sub ? `<p>${sub}</p>` : ""}${extra}</div>
+  <img class="hero-img" src="/static/img/${img}.svg" alt="" width="160" height="110"></section>`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 // Si hay sesión iniciada, cada cambio de canasta, alertas o mercado también se guarda en la cuenta (ver «cuenta»).
 const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} if (CLAVES_CUENTA.includes(k)) programarSync(); };
@@ -105,7 +110,8 @@ function vistaCanasta() {
   const chip = (n) => `<button class="opcion ${estado.borrador.has(n) ? "sel" : ""}" data-n="${esc(n)}">${esc(n)}</button>`;
   let h = `<h1>${inicio ? "Arma tu canasta" : "Mi canasta"}</h1>
     <p class="sub">Elige los insumos que más compras${inicio ? " (con 5 o más verás mejor tus precios)" : ""}. Podrás cambiarlos cuando quieras.</p>`;
-  SUGERIDOS.forEach(([g, items]) => { h += `<h2>${esc(g)}</h2><div class="grupo">${items.map(chip).join("")}</div>`; });
+  const ICO_GRUPO = ["verduras", "frutas", "granos", "carnes"];
+  SUGERIDOS.forEach(([g, items], k) => { h += `<h2 class="con-ico">${icoCat(ICO_GRUPO[k], "ico-cat chico")}${esc(g)}</h2><div class="grupo">${items.map(chip).join("")}</div>`; });
   h += `<div id="extras"></div>
     <h2>¿No ves tu insumo?</h2>
     <input class="campo" id="buscar" list="opciones" placeholder="Escribe para buscar (ej. zanahoria, panela)" autocomplete="off" aria-label="Buscar insumo">
@@ -165,18 +171,21 @@ function vistaCanasta() {
 function vistaPanel() {
   const ok = estado.precios.filter((p) => p.disponible && !p.desactualizado);
   const semana = ok.length ? fechaCorta(ok[0].fecha) : "";
-  let h = bannerConexion() + `<h1>Precios de ${esc(etiquetaMercado())}</h1>${selectorMercado()}
-    <p class="sub">SIPSA-DANE · Medellín${semana ? " · semana que termina el " + semana : ""}</p>
-    <div class="aviso">Fuente: DANE-SIPSA. La tendencia compara el precio promedio con el de la semana anterior.</div>`;
+  const suben = ok.filter((p) => p.variacion_pct > 0).length, bajan = ok.filter((p) => p.variacion_pct < 0).length;
+  const resumen = ok.length ? `<div class="hero-chips"><span>▲ ${suben} ${suben === 1 ? "sube" : "suben"}</span><span>▼ ${bajan} ${bajan === 1 ? "baja" : "bajan"}</span><span>${ok.length} con precio</span></div>` : "";
+  let h = bannerConexion() + hero(`Precios de ${esc(etiquetaMercado())}`, `Datos oficiales DANE-SIPSA · Medellín${semana ? "<br>Semana que termina el " + semana : ""}`, "plaza", resumen)
+    + `${selectorMercado()}
+    <p class="sub">La tendencia compara el precio promedio con el de la semana anterior.</p>`;
   alertasActivas().forEach((p) => {
     h += `<div class="aviso alerta">Alerta: ${esc(p.producto)} varió ${pct(p.variacion_pct)} (tu umbral: ${umbralValido(estado.alertas[p.producto].umbral)}%)</div>`;
   });
   h += '<table><thead><tr><th>Insumo</th><th class="num">Mín.</th><th class="num">Máx.</th><th class="num">Tendencia</th></tr></thead><tbody>';
   estado.precios.forEach((p) => {
     const unidad = p.unidad_codigo !== "kg" ? `<span class="viejo">${esc(p.unidad)}</span>` : "";
-    if (!p.disponible) { h += `<tr><td class="nombre">${esc(p.producto)}${unidad}</td><td colspan="3" class="igual">Sin datos en ${esc(etiquetaMercado())}</td></tr>`; return; }
+    const nombre = (extra) => `<td class="nombre"><span class="con-ico">${icoCat(p.categoria)}<span>${esc(p.producto)}${unidad}${extra}</span></span></td>`;
+    if (!p.disponible) { h += `<tr>${nombre("")}<td colspan="3" class="igual">Sin datos en ${esc(etiquetaMercado())}</td></tr>`; return; }
     const viejo = p.desactualizado ? `<span class="viejo">último dato: ${mesCorto(p.fecha)}</span>` : "";
-    h += `<tr class="fila" data-producto="${esc(p.producto)}"><td class="nombre">${esc(p.producto)}${unidad}${viejo}</td>
+    h += `<tr class="fila" data-producto="${esc(p.producto)}">${nombre(viejo)}
       <td class="num">${cop(p.minimo)}</td><td class="num">${cop(p.maximo)}</td><td class="num">${p.desactualizado ? '<span class="igual">–</span>' : tendencia(p)}</td></tr>`;
   });
   h += `</tbody></table>
@@ -363,18 +372,18 @@ async function vistaTop() {
     d = await api(`/api/precios/top?mercado=${encodeURIComponent(estado.mercado)}&criterio=${estado.topCriterio}${cat}`);
   }
   catch (e) { $("#contenido").innerHTML = '<p class="vacio">No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.</p>'; return; }
-  const catChip = (c, t) => `<button class="chip ${estado.topCategoria === c ? "act" : ""}" data-cat="${esc(c)}">${esc(t)}</button>`;
+  const catChip = (c, t) => `<button class="chip ${estado.topCategoria === c ? "act" : ""}" data-cat="${esc(c)}">${c ? icoCat(c, "ico-chip") : ""}${esc(t)}</button>`;
   const enCanasta = new Set(estado.canasta || []);
   const crit = (c, t) => `<button class="chip ${estado.topCriterio === c ? "act" : ""}" data-crit="${c}">${t}</button>`;
-  let h = bannerConexion() + `<h1>Top 10 de la semana</h1>
-    <p class="sub">${esc(etiquetaMercado())} · SIPSA-DANE${d.fecha ? " · semana que termina el " + fechaCorta(d.fecha) : ""}</p>
+  let h = bannerConexion() + hero("Top 10 de la semana", `${esc(etiquetaMercado())} · SIPSA-DANE${d.fecha ? "<br>Semana que termina el " + fechaCorta(d.fecha) : ""}`, "ranking")
+    + `
     <div class="seg" role="group" aria-label="Criterio">${crit("economicos", "Más económicos")}${crit("bajaron", "Más bajaron")}</div>
     <div class="seg desliza" role="group" aria-label="Categoría">${catChip("", "Todas")}${estado.categorias.map((c) => catChip(c.clave, c.etiqueta)).join("")}</div>
     ${selectorMercado()}
     <p class="sub">${esc(d.nota)} Úsalo para pensar el menú de la semana con lo que está más barato.</p><ol class="top">`;
   d.items.forEach((i) => {
     const ya = enCanasta.has(i.producto);
-    h += `<li class="item-top" data-producto="${esc(i.producto)}"><span class="pos">${i.posicion}</span>
+    h += `<li class="item-top${i.posicion <= 3 ? " podio" : ""}" data-producto="${esc(i.producto)}"><span class="pos">${i.posicion}</span>${icoCat(i.categoria)}
       <span class="info"><b>${esc(i.producto)}</b><small>${cop(i.promedio)} ${esc(i.unidad.replace("COP/", "por "))} · ${tendencia(i)}${estado.topCategoria ? "" : ` · <span class="cat">${esc(i.categoria_etiqueta)}</span>`}</small></span>
       <button class="mas ${ya ? "ya" : ""}" data-agregar="${esc(i.producto)}" ${ya ? "disabled" : ""} aria-label="${ya ? "Ya está en tu canasta" : "Agregar " + esc(i.producto) + " a mi canasta"}">${ya ? "✓" : "+"}</button></li>`;
   });
@@ -429,8 +438,7 @@ function mensajeComunidad(r, def) {
 
 async function vistaProveedores() {
   const op = await cargarOpciones(), f = estado.filtroProv;
-  $("#contenido").innerHTML = `<h1>Proveedores</h1>
-    <p class="sub">Comunidad de restaurantes: califica a tus proveedores y descubre cuáles cumplen y tienen buenos precios.</p>
+  $("#contenido").innerHTML = hero("Proveedores", "Comunidad: califica a tus proveedores y descubre cuáles cumplen y tienen buenos precios.", "comunidad") + `
     <div class="aviso ambar">${esc(AVISO_COMUNIDAD)} <a href="/terminos#comunidad">Normas de la comunidad</a></div>
     <input class="campo" id="pBuscar" placeholder="Buscar proveedor" value="${esc(f.q)}" maxlength="60" aria-label="Buscar proveedor">
     <div class="filtros">
@@ -740,7 +748,7 @@ function vistaCuenta(aviso) {
   }
   if (modoCuenta === "recuperar") return vistaRecuperar(banner);
   const reg = modoCuenta === "registro";
-  $("#contenido").innerHTML = `<h1>${reg ? "Crear cuenta" : "Iniciar sesión"}</h1>${banner}
+  $("#contenido").innerHTML = `<div class="bienvenida"><img src="/static/img/logo.svg" alt="" width="64" height="64"><h1>${reg ? "Crear cuenta" : "Iniciar sesión"}</h1></div>${banner}
     <p class="sub">Con una cuenta, tu canasta y tus alertas te siguen a cualquier dispositivo, y cada persona del restaurante puede tener la suya. Sin cuenta, la app funciona igual y guarda todo solo en este dispositivo.</p>
     <div class="seg" role="group" aria-label="Opción de cuenta">
       <button class="chip ${reg ? "" : "act"}" data-modo="ingresar">Ingresar</button>
