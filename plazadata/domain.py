@@ -47,6 +47,8 @@ EVENTOS: frozenset[str] = frozenset({
 #: y lo que publican no cuenta en los informes de /admin.
 DOMINIO_DEMO = "demo.plazadata.test"
 PATRON_CORREO_DEMO = "%@" + DOMINIO_DEMO
+#: Uso simulado de ejemplo (cargar_demo.py): identificadores anónimos con este prefijo. Fuera del informe salvo que se pida.
+PREFIJO_CLIENTE_EJEMPLO = "ejemplo-"
 
 CATEGORIAS_PROVEEDOR: dict[str, str] = {
     "frutas_verduras": "Frutas y verduras",

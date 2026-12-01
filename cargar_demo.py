@@ -4,8 +4,10 @@ Los nombres y comentarios son realistas pero inventados (no corresponden a negoc
 - La app muestra la franja «Datos de ejemplo para la presentación» en Proveedores y en cada proveedor de ejemplo.
 - Las cuentas usan correos @demo.plazadata.test (dominio reservado: no se puede registrar desde la app).
 - Lo que publican estas cuentas no cuenta en los informes de /admin.
+- El uso simulado (unos 60 navegadores durante 8 semanas) usa identificadores «ejemplo-…»: /admin solo lo muestra
+  si se activa «Incluir datos de ejemplo», y entonces avisa con una franja que son datos simulados.
 
-Crea 12 restaurantes, 20 proveedores y cerca de 100 opiniones con nombres inventados.
+Crea 12 restaurantes, 20 proveedores, cerca de 100 opiniones, canastas y alertas para cada cuenta y el uso simulado.
 
 Uso:
     python cargar_demo.py            carga (o vuelve a cargar) los datos de ejemplo y muestra la contraseña de las cuentas
@@ -19,7 +21,8 @@ import argparse
 import random
 import secrets
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Optional
 
 from argon2 import PasswordHasher
 from sqlalchemy import text
@@ -29,7 +32,7 @@ from plazadata.comunidad import ComunidadRepository
 from plazadata.config import Settings
 from plazadata.cuentas import CuentasService
 from plazadata.db import crear_motor, inicializar_esquema
-from plazadata.domain import DOMINIO_DEMO, PATRON_CORREO_DEMO, REPORTES_PARA_OCULTAR, nombre_clave
+from plazadata.domain import DOMINIO_DEMO, PATRON_CORREO_DEMO, PREFIJO_CLIENTE_EJEMPLO, REPORTES_PARA_OCULTAR, nombre_clave
 from plazadata.repositories import CuentasRepository
 from plazadata.schemas import AlertaPref, Preferencias
 from plazadata.services import ahora_utc
@@ -148,6 +151,20 @@ OPINIONES = generar_opiniones()
 CANASTA_DEMO = ["Papa capira", "Tomate chonto regional", "Cebolla cabezona blanca", "Aguacate Hass",
                 "Limón Tahití", "Arroz de primera", "Pechuga de pollo"]
 
+#: Productos frecuentes del SIPSA en Medellín. Se usan los que existan en la base; si no hay precios cargados, se usan tal cual.
+PRODUCTOS_SIMULADOS = [
+    "Papa capira", "Tomate chonto regional", "Cebolla cabezona blanca", "Aguacate Hass", "Limón Tahití", "Plátano hartón verde",
+    "Zanahoria", "Arroz de primera", "Frijol cargamanto rojo", "Pechuga de pollo", "Huevo rojo AA", "Carne de res, bola",
+    "Cebolla junca", "Yuca", "Banano criollo", "Mora de Castilla", "Tomate de árbol", "Lulo", "Pimentón", "Repollo blanco",
+    "Queso campesino", "Leche en polvo", "Cilantro", "Mango Tommy", "Lomo de cerdo", "Tilapia roja entera congelada",
+]
+#: Peso relativo de cada producto en el interés simulado (los primeros, más consultados).
+PESOS_PRODUCTOS = [14, 12, 10, 9, 8, 8, 6, 7, 5, 7, 6, 5, 4, 4, 3, 3, 3, 3, 3, 2, 3, 2, 2, 2, 2, 1]
+CRITERIOS_TOP = ["economicos"] * 5 + ["bajaron"] * 3 + ["subieron"] * 2
+CATEGORIAS_TOP = ["", "", "verduras", "frutas", "tuberculos", "carnes", "pollo_huevos", "granos", "verduras", "frutas"]
+NAVEGADORES_SIMULADOS = 60
+SEMANAS_SIMULADAS = 8
+
 
 def correo(usuario: str) -> str:
     return f"{usuario}@{DOMINIO_DEMO}"
@@ -158,7 +175,68 @@ def ids_demo(engine: Engine) -> list[int]:
         return [int(f[0]) for f in con.execute(text("SELECT id FROM usuario WHERE correo LIKE :d"), {"d": PATRON_CORREO_DEMO})]
 
 
+def borrar_uso_simulado(engine: Engine) -> int:
+    with engine.begin() as con:
+        return con.execute(text("DELETE FROM evento_uso WHERE cliente LIKE :e"), {"e": PREFIJO_CLIENTE_EJEMPLO + "%"}).rowcount or 0
+
+
+def productos_disponibles(engine: Engine) -> list[str]:
+    with engine.connect() as con:
+        existentes = {f[0] for f in con.execute(text("SELECT nombre FROM producto"))}
+    elegidos = [p for p in PRODUCTOS_SIMULADOS if p in existentes]
+    return elegidos if len(elegidos) >= 8 else PRODUCTOS_SIMULADOS
+
+
+def generar_uso(productos: list[str], ahora: datetime, semilla: int = 2026) -> list[tuple[str, str, Optional[str], datetime]]:
+    """Uso anónimo simulado: navegadores que llegan durante 8 semanas, con un embudo y una retención plausibles."""
+    rnd = random.Random(semilla)
+    pesos = PESOS_PRODUCTOS[:len(productos)]
+    eventos: list[tuple[str, str, Optional[str], datetime]] = []
+    inicio = ahora - timedelta(weeks=SEMANAS_SIMULADAS)
+    for i in range(NAVEGADORES_SIMULADOS):
+        cliente = f"{PREFIJO_CLIENTE_EJEMPLO}{i:03d}-{rnd.randrange(16**6):06x}"
+        llegada = inicio + timedelta(days=(i * SEMANAS_SIMULADAS * 7) / NAVEGADORES_SIMULADOS + rnd.random())
+        fiel = rnd.random()                                   # qué tan seguido vuelve
+        cuenta, comunidad = rnd.random() < 0.22, rnd.random() < 0.2
+        alerta = rnd.random() < 0.35
+        dia, primera = llegada, True
+        while dia < ahora:
+            # más uso sábado y domingo (día de mercado) y entre las 6 y las 9 de la mañana o al mediodía
+            hora = rnd.choice([6, 7, 7, 8, 8, 9, 11, 12, 12, 13, 19, 20])
+            t = dia.replace(hour=(hora + 5) % 24, minute=rnd.randrange(60))          # hora de Colombia → UTC
+            eventos.append((cliente, "abrir_app", None, t))
+            if primera:
+                canasta = rnd.choices(productos, weights=pesos, k=rnd.randint(4, 9))
+                eventos.append((cliente, "completar_canasta", str(len(set(canasta))), t + timedelta(minutes=1)))
+                for prod in set(canasta):
+                    eventos.append((cliente, "agregar_insumo", prod, t + timedelta(minutes=1)))
+            for _ in range(rnd.randint(0, 3)):
+                eventos.append((cliente, "ver_historico", rnd.choices(productos, weights=pesos)[0], t + timedelta(minutes=2)))
+            if rnd.random() < 0.45:
+                crit = rnd.choice(CRITERIOS_TOP)
+                cat = rnd.choice(CATEGORIAS_TOP)
+                eventos.append((cliente, "ver_top", crit + (":" + cat if cat else ""), t + timedelta(minutes=3)))
+            if rnd.random() < 0.3:
+                eventos.append((cliente, "ver_proveedores", None, t + timedelta(minutes=4)))
+                eventos.append((cliente, "ver_proveedor", None, t + timedelta(minutes=5)))
+            if primera and alerta:
+                eventos.append((cliente, "crear_alerta", rnd.choices(productos, weights=pesos)[0], t + timedelta(minutes=6)))
+                eventos.append((cliente, "guardar_alertas", None, t + timedelta(minutes=6)))
+            if primera and cuenta:
+                eventos.append((cliente, "crear_cuenta", None, t + timedelta(minutes=7)))
+            if comunidad and not primera and rnd.random() < 0.6:
+                eventos.append((cliente, "publicar_resena", str(rnd.randint(3, 5)), t + timedelta(minutes=8)))
+            primera = False
+            if rnd.random() > 0.35 + 0.6 * fiel:              # abandona
+                break
+            dia = dia + timedelta(days=rnd.choice([2, 3, 4, 6, 7, 7, 8, 13]))
+            if rnd.random() < 0.45:                           # muchos vuelven el fin de semana, cuando hacen mercado
+                dia = dia + timedelta(days=(5 - dia.weekday()) % 7 + rnd.choice([0, 1]))
+    return [e for e in eventos if e[3] < ahora]
+
+
 def borrar(engine: Engine) -> tuple[int, int]:
+    borrar_uso_simulado(engine)
     usuarios = ids_demo(engine)
     if not usuarios:
         return 0, 0
@@ -215,7 +293,23 @@ def cargar(engine: Engine, clave: str) -> dict[str, int]:
     cuentas.guardar_preferencias(usuarios[0], Preferencias(
         mercado="mayorista", canasta=CANASTA_DEMO,
         alertas={"Papa capira": AlertaPref(umbral=5, activa=True), "Tomate chonto regional": AlertaPref(umbral=5, activa=True)}))
-    return {"restaurantes": len(usuarios), "proveedores": len(proveedores), "opiniones": len(OPINIONES) + 1}
+
+    # canastas y alertas de las demás cuentas (alimentan «Demanda de productos» en /admin)
+    productos = productos_disponibles(engine)
+    rnd = random.Random(7)
+    pesos = PESOS_PRODUCTOS[:len(productos)]
+    for uid in usuarios[1:]:
+        canasta = list(dict.fromkeys(rnd.choices(productos, weights=pesos, k=9)))[:7]
+        alertas = {p: AlertaPref(umbral=rnd.choice([5, 8, 10]), activa=True) for p in rnd.sample(canasta, k=rnd.randint(1, 3))}
+        cuentas.guardar_preferencias(uid, Preferencias(mercado=rnd.choice(["mayorista", "mayorista", "minorista"]),
+                                                       canasta=canasta, alertas=alertas))
+
+    uso = generar_uso(productos, ahora)
+    with engine.begin() as con:
+        con.execute(text("INSERT INTO evento_uso (cliente, evento, detalle, creado_en) VALUES (:c, :e, :d, :t)"),
+                    [{"c": c, "e": e, "d": d, "t": t} for c, e, d, t in uso])
+    return {"restaurantes": len(usuarios), "proveedores": len(proveedores), "opiniones": len(OPINIONES) + 1,
+            "eventos": len(uso), "navegadores": len({c for c, *_ in uso})}
 
 
 def main(argv: list[str]) -> int:
@@ -231,12 +325,14 @@ def main(argv: list[str]) -> int:
         return 0
     clave = secrets.token_urlsafe(9)                         # nueva en cada carga; no se guarda en ningún archivo
     r = cargar(engine, clave)
-    print(f"Datos de ejemplo cargados: {r['restaurantes']} restaurantes, {r['proveedores']} proveedores y {r['opiniones']} opiniones.")
+    print(f"Datos de ejemplo cargados: {r['restaurantes']} restaurantes, {r['proveedores']} proveedores, {r['opiniones']} opiniones "
+          f"y {r['eventos']} eventos de uso simulado de {r['navegadores']} navegadores.")
     print("Cuentas (todas con la misma contraseña):")
     for usuario, nombre in RESTAURANTES:
         print(f"  {correo(usuario):30} {nombre}")
     print(f"Contraseña: {clave}")
-    print("La cuenta demo1 ya tiene canasta y alertas. Para borrar todo: python cargar_demo.py --borrar")
+    print("Todas las cuentas tienen canasta y alertas. En /admin activa «Incluir datos de ejemplo» para ver el uso simulado.")
+    print("Para borrar todo: python cargar_demo.py --borrar")
     return 0
 
 

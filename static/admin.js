@@ -5,6 +5,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<
 const num = (v, dec = 0) => v === null || v === undefined ? "–" : Number(v).toLocaleString("es-CO", { maximumFractionDigits: dec });
 const MENSAJES = { 401: "Clave incorrecta.", 429: "Demasiados intentos fallidos. Espera unos minutos.", 503: "El resumen está desactivado: falta definir ADMIN_KEY (16 caracteres o más) en el servidor." };
 let CLAVE = null;
+let CON_EJEMPLO = false;     // incluir los datos de ejemplo simulados (solo para presentar)
 const TABLAS = {};          // datos de cada tabla, para exportarlos a CSV
 
 async function pedir(ruta, metodo = "GET") {
@@ -57,7 +58,7 @@ function descargarCsv(id) {
   const filas = [t.cols.map((c) => seguro(c[0])).join(";")]
     .concat(t.filas.map((f) => t.cols.map((c) => seguro(typeof c[1] === "function" ? (c[3] ? c[3](f) : c[1](f)) : f[c[1]])).join(";")));
   const blob = new Blob(["﻿" + filas.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `plazadata_${id}.csv`;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `plazadata_${id}${CON_EJEMPLO ? "_DATOS_DE_EJEMPLO" : ""}.csv`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
@@ -65,10 +66,13 @@ function descargarCsv(id) {
 function pintar(inf, res, reportadas) {
   const secciones = [["resumen", "Resumen"], ["metas", "Metas del piloto"], ["actividad", "Actividad"], ["retencion", "Retención"],
     ["frecuencia", "Frecuencia"], ["embudo", "Embudo"], ["horarios", "Horarios"], ["funciones", "Funciones y productos"],
-    ["comunidad", "Comunidad"], ["cuentas", "Recuperar acceso"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
+    ["comunidad", "Comunidad"], ["mercado", "Inteligencia de mercado"], ["cuentas", "Recuperar acceso"], ["datos", "Datos del DANE"], ["comentarios", "Comentarios"]];
   $("#datos").innerHTML = `
     <div class="barra-sup"><span class="sub">Generado: ${esc(inf.generado_en)} (hora de Colombia)</span>
-      <span><button id="recargar" class="sec">Actualizar informe</button> <button id="imprimir" class="sec">Imprimir o guardar PDF</button></span></div>
+      <span><label class="interruptor"><input type="checkbox" id="conEjemplo" ${CON_EJEMPLO ? "checked" : ""}> Incluir datos de ejemplo</label>
+        <button id="recargar" class="sec">Actualizar informe</button> <button id="imprimir" class="sec">Imprimir o guardar PDF</button></span></div>
+    ${inf.con_ejemplo ? `<div class="aviso-ejemplo" role="note"><b>Datos de ejemplo simulados.</b> Este informe incluye uso, cuentas, canastas y opiniones
+      generados con cargar_demo.py para la presentación: no son usuarios reales. Desactiva «Incluir datos de ejemplo» para ver solo los datos reales.</div>` : ""}
     <nav class="indice">${secciones.map(([k, t]) => `<a href="#s-${k}">${t}</a>`).join("")}</nav>
 
     <section id="s-resumen"><h2>Resumen</h2>
@@ -109,6 +113,36 @@ function pintar(inf, res, reportadas) {
         <div class="acc">${r.oculta ? `<button class="sec" data-mod="restaurar" data-id="${r.id}">Restaurar (revisada)</button>` : `<button class="sec" data-mod="ocultar" data-id="${r.id}">Ocultar</button>`}</div></div>`).join("")
         : '<p class="sub">No hay opiniones reportadas.</p>'}</section>
 
+    <section id="s-mercado"><h2>Inteligencia de mercado</h2>
+      <p class="sub">Lo que la información acumulada permite decidir: a qué proveedores destacar, qué productos pautar, dónde faltan proveedores y cuándo publicar.
+        Todo es agregado y anónimo (Ley 1581 de 2012): no muestra correos ni permite saber quién consultó qué.</p>
+      <h3>Hallazgos para decidir</h3>
+      ${inf.mercado.hallazgos.length ? `<ol class="hallazgos">${inf.mercado.hallazgos.map((h) => `<li>${esc(h)}</li>`).join("")}</ol>` : '<p class="sub">Aún no hay datos suficientes.</p>'}
+      <p><button id="csvMercado">Descargar todo el mercado (4 CSV)</button></p>
+
+      <h3>Ranking de proveedores</h3>
+      <p class="sub">Ordenado por puntaje bayesiano: el promedio se ajusta hacia 3,8★ cuando hay pocas opiniones, para no premiar a quien tiene solo una o dos.
+        Sellos: <b>Destacado</b> (4,5★ o más con 5+ opiniones), <b>Recomendado</b> (4★ o más), <b>Regular</b>, <b>En observación</b> (menos de 3★), <b>Pocas opiniones</b> (menos de 3).</p>
+      ${tabla("mejores_proveedores", [["#", "posicion"], ["Proveedor", "nombre"], ["Categoría", "categoria"], ["Zona", "zona"], ["Promedio ★", (f) => num(f.promedio, 2)],
+        ["Opiniones", "opiniones"], ["Puntaje", (f) => num(f.puntaje, 2)], ["% 5★", (f) => num(f.pct_cinco, 1)], ["% 1–2★", (f) => num(f.pct_bajas, 1)],
+        ["Sello", (f) => `<span class="sello s-${esc(f.sello.split(" ")[0].toLowerCase())}">${esc(f.sello)}</span>`, "html", (f) => f.sello],
+        ["Ejemplo", (f) => f.ejemplo ? "Sí" : "No"]], inf.mercado.proveedores)}
+
+      <h3>Demanda de productos</h3>
+      <p class="sub">Interés = consultas del histórico + veces agregado + 2 × canastas que lo tienen + 3 × alertas activas (una alerta es la señal más fuerte de sensibilidad al precio).</p>
+      ${tabla("demanda_productos", [["Producto", "producto"], ["Categoría", "categoria"], ["Consultas", "consultas"], ["Agregado", "agregados"],
+        ["Canastas", "canastas"], ["Alertas", "alertas"], ["Interés", "interes"]], inf.mercado.demanda)}
+
+      <h3>Categorías: demanda vs. oferta</h3>
+      <p class="sub">Cruza el interés por cada grupo de alimentos con los proveedores de la comunidad. La última columna sugiere la acción.</p>
+      ${tabla("categorias_oportunidad", [["Categoría", "categoria"], ["Interés", "interes"], ["% del interés", (f) => num(f.pct_interes, 1)], ["Vistas en Top 10", "vistas_top"],
+        ["Proveedores", "proveedores"], ["Opiniones", "opiniones"], ["Promedio ★", (f) => num(f.promedio, 2)], ["Lectura", "lectura"]], inf.mercado.categorias)}
+
+      <div class="dos"><div><h3>Proveedores por zona</h3>
+        ${tabla("zonas", [["Zona", "zona"], ["Proveedores", "proveedores"], ["Opiniones", "opiniones"], ["Promedio ★", (f) => num(f.promedio, 2)]], inf.mercado.zonas)}</div>
+        <div><h3>Qué buscan en el Top 10</h3>${inf.mercado.criterios_top.length ? barras(inf.mercado.criterios_top) : '<p class="sub">Sin consultas todavía.</p>'}</div></div>
+    </section>
+
     <section id="s-cuentas"><h2>Recuperar acceso de un usuario</h2>
       <p class="sub">Si un restaurante olvidó su contraseña y no le llega el correo, genera aquí su enlace. Vence en 30 minutos y sirve una sola vez.
         Envíaselo solo a la persona dueña de la cuenta (por ejemplo, por WhatsApp a su número conocido); quien tenga el enlace puede cambiar la contraseña.</p>
@@ -134,6 +168,10 @@ function pintar(inf, res, reportadas) {
   document.querySelectorAll("[data-w]").forEach((b) => { b.style.width = b.dataset.w + "%"; });     // sin estilos en línea (CSP)
   document.querySelectorAll("[data-csv]").forEach((b) => b.addEventListener("click", () => descargarCsv(b.dataset.csv)));
   $("#recargar").addEventListener("click", cargarTodo);
+  $("#conEjemplo").addEventListener("change", (e) => { CON_EJEMPLO = e.target.checked; cargarTodo(); });
+  $("#csvMercado").addEventListener("click", () => {
+    ["mejores_proveedores", "demanda_productos", "categorias_oportunidad", "zonas"].forEach((id, i) => setTimeout(() => descargarCsv(id), i * 400));
+  });
   $("#imprimir").addEventListener("click", () => window.print());
   $("#actualizarDane").addEventListener("click", async () => {
     try { const r = await pedir("/api/admin/actualizar", "POST"); $("#msgDane").textContent = r.mensaje + " Puede tardar varios minutos; luego pulsa «Actualizar informe»."; }
@@ -161,7 +199,7 @@ function pintar(inf, res, reportadas) {
 
 async function cargarTodo() {
   try {
-    const [inf, res, rep] = await Promise.all([pedir("/api/admin/informe"), pedir("/api/admin/resumen"), pedir("/api/admin/opiniones-reportadas")]);
+    const [inf, res, rep] = await Promise.all([pedir("/api/admin/informe" + (CON_EJEMPLO ? "?ejemplo=true" : "")), pedir("/api/admin/resumen" + (CON_EJEMPLO ? "?ejemplo=true" : "")), pedir("/api/admin/opiniones-reportadas")]);
     $("#acceso").hidden = true; $("#datos").hidden = false;
     pintar(inf, res, rep);
   } catch (e) {

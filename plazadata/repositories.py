@@ -8,7 +8,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 
-from .domain import PATRON_CORREO_DEMO
+from .domain import PATRON_CORREO_DEMO, PREFIJO_CLIENTE_EJEMPLO
 
 
 def fecha_iso(valor: Any) -> str:
@@ -127,9 +127,12 @@ class UsoRepository:
             con.execute(text("INSERT INTO comentario (cliente, pantalla, texto, creado_en) VALUES (:c, :p, :x, :t)"),
                         {"c": cliente, "p": pantalla, "x": texto, "t": creado_en})
 
-    def eventos(self) -> list[tuple[str, str, Any]]:
+    def eventos(self, con_ejemplo: bool = False) -> list[tuple[str, str, Any]]:
+        filtro = "" if con_ejemplo else " WHERE cliente NOT LIKE :e"
         with self._engine.connect() as con:
-            return [(f[0], f[1], f[2]) for f in con.execute(text("SELECT cliente, evento, creado_en FROM evento_uso ORDER BY creado_en"))]
+            return [(f[0], f[1], f[2]) for f in con.execute(
+                text(f"SELECT cliente, evento, creado_en FROM evento_uso{filtro} ORDER BY creado_en"),  # nosec B608: filtro fijo
+                {"e": PREFIJO_CLIENTE_EJEMPLO + "%"})]
 
     def comentarios(self, limite: int = 200) -> list[tuple[Optional[str], str, Any]]:
         with self._engine.connect() as con:

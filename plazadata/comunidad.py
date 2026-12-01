@@ -183,10 +183,25 @@ class ComunidadRepository:
         return bool(n)
 
     # ------------------------------------------------------------ métricas para los informes
-    def metricas(self) -> dict[str, Any]:
+    def ranking(self, con_ejemplo: bool = False) -> list[dict[str, Any]]:
+        """Todos los proveedores con su calificación: promedio, opiniones, % de 5 estrellas y % de 1–2 estrellas."""
+        sql = """
+            SELECT p.nombre, p.categoria, p.zona, COUNT(r.id) AS n, AVG(r.estrellas * 1.0) AS promedio,
+                   SUM(CASE WHEN r.estrellas = 5 THEN 1 ELSE 0 END) AS cinco,
+                   SUM(CASE WHEN r.estrellas <= 2 THEN 1 ELSE 0 END) AS bajas,
+                   MAX(CASE WHEN uc.correo LIKE :demo THEN 1 ELSE 0 END) AS ejemplo
+            FROM proveedor p LEFT JOIN resena r ON r.proveedor_id = p.id AND r.oculta = 0
+                 LEFT JOIN usuario uc ON uc.id = p.creado_por
+            GROUP BY p.id, p.nombre, p.categoria, p.zona
+            ORDER BY COUNT(r.id) = 0, AVG(r.estrellas * 1.0) DESC, COUNT(r.id) DESC, p.nombre"""
+        with self._engine.connect() as con:
+            filas = [dict(f) for f in con.execute(text(sql), {"demo": PATRON_CORREO_DEMO}).mappings()]
+        return [f for f in filas if con_ejemplo or not f["ejemplo"]]
+
+    def metricas(self, con_ejemplo: bool = False) -> dict[str, Any]:
         # Los datos de demostración (cuentas @demo.plazadata.test) no cuentan en los informes.
         demo = "(SELECT id FROM usuario WHERE correo LIKE :d)"
-        p = {"d": PATRON_CORREO_DEMO}
+        p = {"d": "-" if con_ejemplo else PATRON_CORREO_DEMO}     # con datos de ejemplo, el filtro no excluye a nadie
         with self._engine.connect() as con:
             proveedores = int(con.execute(text(
                 f"SELECT COUNT(*) FROM proveedor WHERE creado_por IS NULL OR creado_por NOT IN {demo}"), p).scalar() or 0)

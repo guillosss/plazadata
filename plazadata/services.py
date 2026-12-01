@@ -147,13 +147,13 @@ class UsoService:
             valor = datetime.fromisoformat(valor)
         return valor + UTC_COLOMBIA
 
-    def resumen(self) -> ResumenUso:
+    def resumen(self, con_ejemplo: bool = False) -> ResumenUso:
         """Usuarios por semana (indicador «uso semanal por piloto»), eventos y comentarios."""
         por_semana: dict[str, dict[str, Any]] = defaultdict(lambda: {"usuarios": set(), "aperturas": 0})
         por_evento: dict[str, int] = defaultdict(int)
         por_usuario: dict[str, dict[str, Any]] = defaultdict(
             lambda: {"primer_uso": None, "ultimo_uso": None, "dias": set(), "semanas": set(), "eventos": 0})
-        eventos = self._repo.eventos()
+        eventos = self._repo.eventos(con_ejemplo)
         for cliente, evento, creado in eventos:
             t = self._hora_colombia(creado)
             lunes = (t - timedelta(days=t.weekday())).date().isoformat()

@@ -43,3 +43,13 @@ button.csv{margin-top:6px;background:none;color:#1f7a4d;padding:4px 0;font-size:
 .ojo{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;background:none;color:#6b7280;border-radius:8px}
 .ojo:hover{background:#f0f2f4;color:#1a1a1f}
 #recEnlace{width:min(560px,100%)} #recSalida{display:flex;gap:8px;flex-wrap:wrap} #recSalida[hidden]{display:none}
+/* datos de ejemplo e inteligencia de mercado */
+.interruptor{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin-right:8px;cursor:pointer;white-space:nowrap}
+.interruptor input{width:18px;height:18px;margin:0;padding:0}
+.aviso-ejemplo{background:#fff4d6;border:1px solid #f0c75e;color:#6b4e00;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:14px}
+.hallazgos{margin:6px 0 10px;padding-left:22px;line-height:1.5}
+.hallazgos li{margin:4px 0}
+.sello{padding:3px 8px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap;background:#eef0f2;color:#4b5563}
+.sello.s-destacado{background:#1f7a4d;color:#fff} .sello.s-recomendado{background:#e6f2eb;color:#1f7a4d}
+.sello.s-en{background:#fde8e6;color:#cc3a2e} .sello.s-regular{background:#fff4d6;color:#8a6100}
+@media print{.interruptor,#csvMercado{display:none}.aviso-ejemplo{border:2px solid #000}}

@@ -7,7 +7,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .domain import DOMINIO_DEMO
+from .domain import DOMINIO_DEMO, PREFIJO_CLIENTE_EJEMPLO
 
 _PATRON_CLIENTE = r"^[A-Za-z0-9-]{8,64}$"
 
@@ -29,6 +29,13 @@ class EventoIn(_Entrada):
     cliente: str = Field(pattern=_PATRON_CLIENTE, description="Identificador aleatorio del navegador")
     evento: str = Field(min_length=1, max_length=40, pattern=r"^[a-z_]+$")
     detalle: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("cliente")
+    @classmethod
+    def _no_ejemplo(cls, v: str) -> str:
+        if v.startswith(PREFIJO_CLIENTE_EJEMPLO):
+            raise ValueError("Identificador reservado")
+        return v
 
     @field_validator("detalle")
     @classmethod

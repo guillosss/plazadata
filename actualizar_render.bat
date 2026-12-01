@@ -9,6 +9,8 @@ if not exist "%ARCHIVO_URL%" (
   exit /b 1
 )
 set /p DATABASE_URL=<"%ARCHIVO_URL%"
+REM Python en UTF-8: evita errores al escribir tildes y símbolos en el log de Windows
+set PYTHONUTF8=1
 cd /d "%~dp0"
 echo ==== %date% %time% >> "%USERPROFILE%\plazadata_actualizacion.log"
 python actualizar_sipsa.py >> "%USERPROFILE%\plazadata_actualizacion.log" 2>&1

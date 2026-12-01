@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from .comunidad import ComunidadRepository
-from .domain import MERCADOS, PATRON_CORREO_DEMO
+from .domain import CATEGORIAS_ALIMENTO, CATEGORIAS_PROVEEDOR, MERCADOS, PATRON_CORREO_DEMO, PREFIJO_CLIENTE_EJEMPLO, categoria_de
 from .repositories import fecha_iso
 
 UTC_COLOMBIA = timedelta(hours=-5)
@@ -89,6 +89,58 @@ class Actualizacion(BaseModel):
     mensaje: Optional[str] = None
 
 
+class FilaProveedor(BaseModel):
+    posicion: int
+    nombre: str
+    categoria: str
+    zona: str
+    promedio: Optional[float]
+    opiniones: int
+    puntaje: Optional[float]   # promedio bayesiano: no premia a quien tiene pocas opiniones
+    pct_cinco: Optional[float]
+    pct_bajas: Optional[float]
+    sello: str
+    ejemplo: bool = False
+
+
+class FilaDemanda(BaseModel):
+    producto: str
+    categoria: str
+    consultas: int          # veces que abrieron su histórico
+    canastas: int           # canastas (cuentas) que lo tienen
+    agregados: int          # veces que lo agregaron a una canasta
+    alertas: int            # alertas de precio configuradas: sensibilidad al precio
+    interes: int            # consultas + agregados + 2 × canastas + 3 × alertas
+
+
+class FilaCategoria(BaseModel):
+    categoria: str
+    interes: int
+    pct_interes: Optional[float]
+    vistas_top: int
+    proveedores: int
+    opiniones: int
+    promedio: Optional[float]
+    lectura: str
+
+
+class FilaZona(BaseModel):
+    zona: str
+    proveedores: int
+    opiniones: int
+    promedio: Optional[float]
+
+
+class Mercado(BaseModel):
+    """Inteligencia de mercado: agregada y anónima (no identifica personas). Base para pauta, alianzas y decisiones."""
+    hallazgos: list[str]
+    proveedores: list[FilaProveedor]
+    demanda: list[FilaDemanda]
+    categorias: list[FilaCategoria]
+    zonas: list[FilaZona]
+    criterios_top: list[Fila]
+
+
 class Informe(BaseModel):
     generado_en: str
     kpis: list[Kpi]
@@ -106,6 +158,8 @@ class Informe(BaseModel):
     mejores_proveedores: list[Fila]
     datos: list[Kpi]
     actualizaciones: list[Actualizacion]
+    mercado: Mercado
+    con_ejemplo: bool = False
     nota: str
 
 
@@ -114,14 +168,29 @@ class InformesRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def eventos(self) -> list[tuple[str, str, Optional[str], Any]]:
+    def eventos(self, con_ejemplo: bool = False) -> list[tuple[str, str, Optional[str], Any]]:
+        filtro = "" if con_ejemplo else " WHERE cliente NOT LIKE :e"
         with self._engine.connect() as con:
             return [(f[0], f[1], f[2], f[3]) for f in con.execute(
-                text("SELECT cliente, evento, detalle, creado_en FROM evento_uso ORDER BY creado_en"))]
+                text(f"SELECT cliente, evento, detalle, creado_en FROM evento_uso{filtro} ORDER BY creado_en"),  # nosec B608: filtro fijo
+                {"e": PREFIJO_CLIENTE_EJEMPLO + "%"})]
 
-    def cuentas(self) -> list[tuple[Any, Optional[str]]]:
+    def cuentas(self, con_ejemplo: bool = False) -> list[tuple[Any, Optional[str]]]:
         with self._engine.connect() as con:
-            return [(f[0], f[1]) for f in con.execute(text("SELECT creado_en, nombre_restaurante FROM usuario WHERE correo NOT LIKE :d"), {"d": PATRON_CORREO_DEMO})]
+            return [(f[0], f[1]) for f in con.execute(text("SELECT creado_en, nombre_restaurante FROM usuario WHERE correo NOT LIKE :d"),
+                                                      {"d": "-" if con_ejemplo else PATRON_CORREO_DEMO})]
+
+    def canastas_y_alertas(self, con_ejemplo: bool = False) -> tuple[Counter[str], Counter[str]]:
+        """Cuántas cuentas tienen cada producto en su canasta y cuántas alertas activas hay por producto (sin saber de quién)."""
+        p = {"d": "-" if con_ejemplo else PATRON_CORREO_DEMO}
+        with self._engine.connect() as con:
+            canastas = Counter({f[0]: int(f[1]) for f in con.execute(text(
+                "SELECT c.producto, COUNT(DISTINCT c.usuario_id) FROM canasta_item c JOIN usuario u ON u.id = c.usuario_id "
+                "WHERE u.correo NOT LIKE :d GROUP BY c.producto"), p)})
+            alertas = Counter({f[0]: int(f[1]) for f in con.execute(text(
+                "SELECT a.producto, COUNT(*) FROM alerta a JOIN usuario u ON u.id = a.usuario_id "
+                "WHERE a.activa = 1 AND u.correo NOT LIKE :d GROUP BY a.producto"), p)})
+        return canastas, alertas
 
     def fechas_mercado(self, patron: str) -> list[str]:
         sql = text("""SELECT DISTINCT ps.fecha FROM precio_semanal ps JOIN mercado me ON me.id = ps.mercado_id
@@ -169,10 +238,10 @@ class InformesService:
         self._actualizando = actualizando
         self._reloj = reloj
 
-    def generar(self) -> Informe:
+    def generar(self, con_ejemplo: bool = False) -> Informe:
         ahora = _a_colombia(self._reloj())
         hoy = ahora.date()
-        eventos = [(c, e, d, _a_colombia(t)) for c, e, d, t in self._repo.eventos()]
+        eventos = [(c, e, d, _a_colombia(t)) for c, e, d, t in self._repo.eventos(con_ejemplo)]
 
         # ---- por usuario (identificador anónimo)
         dias_por_cliente: dict[str, set[date]] = defaultdict(set)
@@ -193,8 +262,8 @@ class InformesService:
         nuevos_7 = sum(1 for d in primer_dia.values() if d >= hoy - timedelta(days=6))
 
         # ---- cuentas y comunidad
-        cuentas = [(_a_colombia(t).date(), n) for t, n in self._repo.cuentas()]
-        com = self._comunidad.metricas()
+        cuentas = [(_a_colombia(t).date(), n) for t, n in self._repo.cuentas(con_ejemplo)]
+        com = self._comunidad.metricas(con_ejemplo)
         fechas_opiniones = [_a_colombia(t).date() for t in com.pop("fechas_resenas")]
 
         # ---- por semana
@@ -283,7 +352,8 @@ class InformesService:
                  cumple=com["resenas"] >= 10, nota="Meta propuesta para que la comunidad sea útil."),
         ]
 
-        mejores = self._comunidad.listar("", None, "mejor", 5)
+        ranking = self._comunidad.ranking(con_ejemplo)
+        mercado = calcular_mercado(self._repo, eventos, ranking, por_dia, por_franja, con_ejemplo)
         return Informe(
             generado_en=ahora.strftime("%Y-%m-%d %H:%M"),
             kpis=[
@@ -308,7 +378,7 @@ class InformesService:
             ] + ([Kpi(clave="demo", etiqueta="Datos de ejemplo (no cuentan en las cifras)", valor=com.get("demo_resenas", 0),
                       detalle=f"opiniones · {com.get('demo_proveedores', 0)} proveedores de ejemplo")] if com.get("demo_resenas") or com.get("demo_proveedores") else []),
             mejores_proveedores=[Fila(etiqueta=f"{p['nombre']} ({p['n']} opiniones)", valor=round(float(p["promedio"]), 1))
-                                 for p in mejores if p["promedio"] is not None],
+                                 for p in ranking[:5] if p["promedio"] is not None],
             datos=[
                 Kpi(clave="ultima_semana", etiqueta="Última semana con precios", valor=None, detalle=ultima or "sin datos"),
                 Kpi(clave="filas", etiqueta="Registros de precios", valor=filas, detalle=f"{n_productos} productos"),
@@ -320,6 +390,145 @@ class InformesService:
             actualizaciones=[Actualizacion(origen=h["origen"], iniciada_en=str(_a_colombia(h["iniciada_en"]))[:16], estado=h["estado"],
                                            filas=h["filas"], ultima_fecha=fecha_iso(h["ultima_fecha"]) if h["ultima_fecha"] else None,
                                            semanas_nuevas=h["semanas_nuevas"], mensaje=h["mensaje"]) for h in historial],
+            mercado=mercado, con_ejemplo=con_ejemplo,
             nota="Horas en Colombia (UTC-5). Usuarios = navegadores con un identificador aleatorio: no se sabe quién es cada persona. "
                  "Una persona que usa dos dispositivos cuenta como dos usuarios.",
         )
+
+
+# ---------------------------------------------------------------- inteligencia de mercado
+#: Categoría de alimento (SIPSA) → categoría de proveedor de la comunidad.
+ALIMENTO_A_PROVEEDOR: dict[str, str] = {
+    "verduras": "frutas_verduras", "frutas": "frutas_verduras", "tuberculos": "tuberculos", "granos": "granos_abarrotes",
+    "despensa": "granos_abarrotes", "carnes": "carnes", "pollo_huevos": "pollo_huevos", "pescados": "pescado",
+    "lacteos": "lacteos", "otros": "otros",
+}
+CRITERIOS_TOP = {"economicos": "Más económicos", "bajaron": "Los que más bajaron", "subieron": "Los que más subieron"}
+
+
+#: Promedio bayesiano: cada proveedor arranca con PESO_PREVIO opiniones «neutrales» de PROMEDIO_PREVIO estrellas.
+PESO_PREVIO, PROMEDIO_PREVIO = 5, 3.8
+
+
+def puntaje_bayesiano(promedio: Optional[float], n: int) -> Optional[float]:
+    if promedio is None or not n:
+        return None
+    return round((n * promedio + PESO_PREVIO * PROMEDIO_PREVIO) / (n + PESO_PREVIO), 2)
+
+
+def sello_proveedor(promedio: Optional[float], n: int) -> str:
+    """Lectura rápida para decidir: a quién destacar, a quién vigilar y de quién aún no se sabe."""
+    if promedio is None or n < 3:
+        return "Pocas opiniones"
+    if promedio >= 4.5 and n >= 5:
+        return "Destacado"
+    if promedio >= 4.0:
+        return "Recomendado"
+    if promedio < 3.0:
+        return "En observación"
+    return "Regular"
+
+
+def calcular_mercado(repo: InformesRepository, eventos: list[tuple[str, str, Optional[str], datetime]], ranking: list[dict[str, Any]],
+             por_dia: list[Fila], por_franja: list[Fila], con_ejemplo: bool) -> Mercado:
+    # ---- proveedores
+    proveedores: list[FilaProveedor] = []
+    filas = []
+    for p in ranking:
+        n = int(p["n"] or 0)
+        prom = round(float(p["promedio"]), 2) if p["promedio"] is not None else None
+        filas.append((puntaje_bayesiano(prom, n), n, prom, p))
+    filas.sort(key=lambda x: (x[0] is None, -(x[0] or 0), -x[1], x[3]["nombre"]))
+    for i, (puntaje, n, prom, p) in enumerate(filas, start=1):
+        proveedores.append(FilaProveedor(
+            posicion=i, nombre=p["nombre"], puntaje=puntaje, categoria=CATEGORIAS_PROVEEDOR.get(p["categoria"], "Otros"), zona=p["zona"] or "Sin zona",
+            promedio=prom, opiniones=n, pct_cinco=_pct(int(p["cinco"] or 0), n), pct_bajas=_pct(int(p["bajas"] or 0), n),
+            sello=sello_proveedor(prom, n), ejemplo=bool(p["ejemplo"])))
+
+    # ---- demanda de productos
+    consultas = Counter(d for _c, e, d, _t in eventos if e == "ver_historico" and d)
+    agregados = Counter(d for _c, e, d, _t in eventos if e == "agregar_insumo" and d)
+    canastas, alertas = repo.canastas_y_alertas(con_ejemplo)
+    productos = set(consultas) | set(agregados) | set(canastas) | set(alertas)
+    demanda = sorted((FilaDemanda(producto=x, categoria=CATEGORIAS_ALIMENTO.get(categoria_de(x), "Otros"), consultas=consultas[x],
+                                  canastas=canastas[x], agregados=agregados[x], alertas=alertas[x],
+                                  interes=consultas[x] + agregados[x] + 2 * canastas[x] + 3 * alertas[x]) for x in productos),
+                     key=lambda f: (-f.interes, f.producto))
+
+    # ---- categorías: interés vs. oferta de proveedores
+    interes_cat: Counter[str] = Counter()
+    for f in demanda:
+        interes_cat[ALIMENTO_A_PROVEEDOR[categoria_de(f.producto)]] += f.interes
+    vistas_top: Counter[str] = Counter()
+    criterios: Counter[str] = Counter()
+    for _c, e, d, _t in eventos:
+        if e == "ver_top" and d:
+            criterio, _, cat = d.partition(":")
+            criterios[CRITERIOS_TOP.get(criterio, criterio)] += 1
+            if cat:
+                vistas_top[ALIMENTO_A_PROVEEDOR.get(cat, "otros")] += 1
+    total_interes = sum(interes_cat.values())
+    media = total_interes / max(1, len([v for v in interes_cat.values() if v]))
+    categorias: list[FilaCategoria] = []
+    for clave, etiqueta in CATEGORIAS_PROVEEDOR.items():
+        del_cat = [p for p in proveedores if p.categoria == etiqueta]
+        n_op = sum(p.opiniones for p in del_cat)
+        prom = round(sum((p.promedio or 0) * p.opiniones for p in del_cat) / n_op, 2) if n_op else None
+        bien = [p for p in del_cat if p.sello in ("Destacado", "Recomendado")]
+        interes = interes_cat[clave]
+        if not interes and not del_cat:
+            continue
+        if interes >= media and (len(bien) < 2 or (prom is not None and prom < 3.8)):
+            lectura = "Oportunidad: mucha demanda y oferta mejorable (pocos bien calificados o promedio bajo). Atraer mejores proveedores."
+        elif interes >= media:
+            lectura = "Demanda alta y bien atendida: buen espacio para pauta de proveedores destacados."
+        elif del_cat and prom is not None and prom < 3.5:
+            lectura = "Calidad baja: revisar opiniones y buscar alternativas."
+        else:
+            lectura = "Demanda moderada: mantener y observar."
+        categorias.append(FilaCategoria(categoria=etiqueta, interes=interes, pct_interes=_pct(interes, total_interes),
+                                        vistas_top=vistas_top[clave], proveedores=len(del_cat), opiniones=n_op, promedio=prom, lectura=lectura))
+    categorias.sort(key=lambda f: -f.interes)
+
+    # ---- zonas
+    zonas_d: dict[str, list[FilaProveedor]] = defaultdict(list)
+    for p in proveedores:
+        zonas_d[p.zona].append(p)
+    zonas = sorted((FilaZona(zona=z, proveedores=len(ps), opiniones=sum(p.opiniones for p in ps),
+                             promedio=(round(sum((p.promedio or 0) * p.opiniones for p in ps) / sum(p.opiniones for p in ps), 2)
+                                       if sum(p.opiniones for p in ps) else None)) for z, ps in zonas_d.items()),
+                   key=lambda f: (-f.proveedores, -f.opiniones))
+
+    # ---- hallazgos en lenguaje de decisión
+    hallazgos: list[str] = []
+    if demanda:
+        top3 = ", ".join(f.producto for f in demanda[:3])
+        hallazgos.append(f"Productos con más interés: {top3}. Son los primeros candidatos para contenido, alertas y pauta.")
+    con_alerta = sorted((f for f in demanda if f.alertas), key=lambda f: -f.alertas)
+    if con_alerta:
+        hallazgos.append(f"Mayor sensibilidad al precio: {con_alerta[0].producto} ({con_alerta[0].alertas} alertas activas). "
+                         "Un aviso de precio bajo en este producto tiene público asegurado.")
+    oportunidades = [c for c in categorias if c.lectura.startswith("Oportunidad")]
+    if oportunidades:
+        hallazgos.append("Oportunidad comercial: " + ", ".join(c.categoria for c in oportunidades)
+                         + " — hay demanda y la oferta calificada es mejorable.")
+    destacados = [p for p in proveedores if p.sello == "Destacado"]
+    if destacados:
+        hallazgos.append(f"{len(destacados)} proveedores destacados (4,5★ o más con 5+ opiniones): candidatos a aliados o a un plan de pauta.")
+        hallazgos.append(f"Mejor posicionado: {proveedores[0].nombre} ({proveedores[0].categoria}, {proveedores[0].puntaje} puntos).")
+    vigilar = [p for p in proveedores if p.sello == "En observación"]
+    if vigilar:
+        hallazgos.append(f"{len(vigilar)} proveedor(es) en observación (menos de 3★): revisar antes de recomendarlos.")
+    if zonas and proveedores:
+        z = zonas[0]
+        hallazgos.append(f"La oferta se concentra en {z.zona} ({z.proveedores} de {len(proveedores)} proveedores).")
+    if por_dia and sum(f.valor for f in por_dia):
+        d = max(por_dia, key=lambda f: f.valor)
+        fr = max(por_franja, key=lambda f: f.valor)
+        hallazgos.append(f"Más uso el {d.etiqueta.lower()} y en la franja {fr.etiqueta.lower()}: el mejor momento para publicar o pautar.")
+    if criterios:
+        c, n = criterios.most_common(1)[0]
+        hallazgos.append(f"En el Top 10 lo más buscado es «{c}» ({n} consultas).")
+    return Mercado(hallazgos=hallazgos, proveedores=proveedores, demanda=demanda[:30], categorias=categorias, zonas=zonas,
+                   criterios_top=[Fila(etiqueta=k, valor=v, pct=_pct(v, sum(criterios.values()))) for k, v in criterios.most_common()])
+

@@ -96,5 +96,5 @@ def transformar(df: pd.DataFrame, hoy: date | None = None) -> tuple[pd.DataFrame
         log.warning("etl_filas_descartadas", extra={"inconsistentes": inf.precios_inconsistentes,
                                                     "fuera_de_rango": inf.fuera_de_rango, "fechas_futuras": inf.fechas_futuras})
     if inf.huecos:
-        log.warning("etl_semanas_faltantes", extra={"huecos": [f"{a} → {b}" for a, b in inf.huecos]})
+        log.warning("etl_semanas_faltantes", extra={"huecos": [f"{a} a {b}" for a, b in inf.huecos]})
     return df.reset_index(drop=True), inf

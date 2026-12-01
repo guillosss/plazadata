@@ -62,6 +62,15 @@ Para editar el nombre del restaurante: `PUT /api/cuenta/perfil`.
 presentación». Las cuentas usan correos `@demo.plazadata.test` (dominio reservado: nadie puede registrarlo desde la app).
 La cuenta `demo1` trae canasta y alertas, y una opinión ofensiva queda oculta por reportes para mostrar la moderación.
 Lo que publican estas cuentas **no cuenta en los informes**; en /admin aparece aparte como «Datos de ejemplo».
+También simula el uso anónimo de 60 navegadores durante 8 semanas (identificadores `ejemplo-…`) y da canasta y alertas a
+cada cuenta. En /admin, el interruptor **«Incluir datos de ejemplo»** los suma al informe y muestra una franja amarilla que
+avisa que son simulados; los CSV descargados así terminan en `_DATOS_DE_EJEMPLO`. Apagado, el informe muestra solo lo real.
+
+### Inteligencia de mercado (/admin)
+Sección con lo que la información acumulada permite decidir, todo agregado y anónimo (Ley 1581): hallazgos en lenguaje de
+decisión, ranking de proveedores (promedio bayesiano y sellos Destacado / Recomendado / Regular / En observación), demanda
+de productos (consultas, canastas y alertas), categorías demanda vs. oferta con la acción sugerida, proveedores por zona y
+qué se busca en el Top 10. Cada tabla se descarga en CSV y el botón «Descargar todo el mercado» baja las cuatro.
 
 - En Render, desde Windows: `cargar_demo_render.bat` (muestra la contraseña; cambia en cada carga y cada carga parte de cero).
 - Para borrar todo después de la presentación: `cargar_demo_render.bat --borrar`.

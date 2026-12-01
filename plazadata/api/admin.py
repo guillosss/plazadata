@@ -17,15 +17,18 @@ router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(re
 
 
 @router.get("/resumen", response_model=ResumenUso)
-def resumen(svc: UsoService = Depends(servicio_uso)) -> ResumenUso:
+def resumen(ejemplo: bool = False, svc: UsoService = Depends(servicio_uso)) -> ResumenUso:
     """Usuarios por semana (indicador «uso semanal por piloto»), eventos y comentarios."""
-    return svc.resumen()
+    return svc.resumen(con_ejemplo=ejemplo)
 
 
 @router.get("/informe", response_model=Informe)
-def informe(request: Request) -> Informe:
-    """Informe completo: actividad, retención, frecuencia, embudo, horarios, comunidad, datos y metas del piloto."""
-    return request.app.state.informes.generar()
+def informe(request: Request, ejemplo: bool = False) -> Informe:
+    """Informe completo: actividad, retención, frecuencia, embudo, horarios, comunidad, mercado, datos y metas del piloto.
+
+    Con ``?ejemplo=true`` incluye los datos de ejemplo simulados (para la presentación); por defecto solo los reales.
+    """
+    return request.app.state.informes.generar(con_ejemplo=ejemplo)
 
 
 @router.post("/actualizar", status_code=202)
