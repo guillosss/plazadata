@@ -80,7 +80,7 @@ function tendencia(p) {
 }
 // Detección de anomalías (modelo de IA): la variación es atípica frente a la historia de ESE producto.
 const avisoInusual = (p) => `<div class="aviso inusual-aviso"><b>⚡ Variación inusual:</b> ${esc(p.producto)} ${p.variacion_pct > 0 ? "subió" : "bajó"} ${pct(Math.abs(p.variacion_pct))} esta semana;
-  lo normal para este producto es ±${pct(p.variacion_tipica)} por semana.</div>`;
+  mucho más de lo normal (suele moverse ±${pct(p.variacion_tipica)}).</div>`;
 function alertasActivas() {
   return estado.precios.filter((p) => {
     const a = estado.alertas[p.producto];
@@ -210,17 +210,25 @@ function vistaPanel() {
 function tarjetaPronostico(pron, ult) {
   if (!pron) return "";
   const q = pron.puntos[0];
+  const cien = (v) => cop(Math.round(v / 100) * 100);          // sin falsa precisión: a la centena
   const cambio = (q.precio - ult.promedio) / ult.promedio * 100;
-  const direccion = Math.abs(cambio) < 1 ? "se mantenga cerca de" : cambio > 0 ? "suba a cerca de" : "baje a cerca de";
-  const precision = {
-    gana: `En las últimas ${pron.pruebas} semanas el modelo se equivocó en promedio un <b>${pct(pron.error_modelo)}</b>, menos que el método simple de repetir el último precio (${pct(pron.error_ingenuo)}).`,
-    empata: `En las últimas ${pron.pruebas} semanas el modelo acertó igual que el método simple de repetir el último precio (error de ${pct(pron.error_modelo)}): el valor está sobre todo en el rango.`,
-    pierde: `En este producto el modelo no supera al método simple de repetir el último precio (error de ${pct(pron.error_modelo)} frente a ${pct(pron.error_ingenuo)}): tómalo como referencia y fíjate en el rango.`,
-  }[pron.veredicto] || "";
-  return `<div class="card pronostico"><div class="pron-tit">✦ Pronóstico con IA · semana del ${fechaCorta(q.fecha)}</div>
-    <p>Lo más probable es que el precio promedio ${direccion} <b>${cop(q.precio)}</b>, entre <b>${cop(q.inferior)}</b> y <b>${cop(q.superior)}</b> (rango del ${pron.nivel_confianza} %).</p>
-    <p class="tenue">${precision} El precio real cayó dentro del rango en el ${pct(pron.cobertura || 0)} de esas semanas.
-      Modelo: ${esc(pron.modelo)}, elegido automáticamente. Es una estimación, no una garantía.</p></div>`;
+  const tendencia = Math.abs(cambio) < 1 ? "Estable" : cambio > 0 ? "Podría subir" : "Podría bajar";
+  const cob = pron.cobertura || 0;
+  // confianza: qué tan seguido el precio real cayó en el rango; si el modelo pierde contra el método simple, no pasa de media
+  const [conf, claseConf] = cob >= 75 && pron.veredicto !== "pierde" ? ["alta", "alta"] : cob >= 50 ? ["media", "media"] : ["baja", "baja"];
+  const precision = { gana: "En este producto el modelo acierta más que repetir el último precio.",
+    empata: "En este producto el modelo acierta igual que repetir el último precio.",
+    pierde: "En este producto el modelo no acierta más que repetir el último precio." }[pron.veredicto] || "";
+  return `<div class="card pronostico">
+    <div class="pron-tit">✦ Próxima semana · estimado con IA</div>
+    <div class="pron-precio">≈ ${cien(q.precio)} <span class="pron-tend">${tendencia}</span></div>
+    <p>Probablemente entre <b>${cien(q.inferior)}</b> y <b>${cien(q.superior)}</b>.</p>
+    <p class="pron-conf conf-${claseConf}">Confianza ${conf}</p>
+    <details class="pron-det"><summary>¿Cómo se calcula?</summary>
+      <p>Un modelo de inteligencia artificial (${esc(pron.modelo)}) aprende de la historia de precios del DANE.
+        Lo probamos con las últimas ${pron.pruebas} semanas: el precio real cayó dentro del rango ${Math.round(cob * pron.pruebas / 100)} de ${pron.pruebas} veces.
+        ${precision} Error promedio: ${pct(pron.error_modelo)} (repetir el último precio: ${pct(pron.error_ingenuo)}). Es una estimación, no una garantía.</p></details>
+  </div>`;
 }
 
 // ---------------------------------------------------------------- vista: histórico (ambos mercados en una gráfica)

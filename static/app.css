@@ -248,3 +248,9 @@
 .card.pronostico p{margin:6px 0}
 .pron-tit{font-weight:700;color:#6d28d9;font-size:14px}
 .card.pronostico .tenue{font-size:14px;line-height:1.45}
+.pron-precio{font-size:28px;font-weight:800;color:#1a1a1f;margin:4px 0 2px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pron-tend{font-size:13px;font-weight:700;color:#6d28d9;background:#f3e8ff;border-radius:10px;padding:2px 8px}
+.pron-conf{display:inline-block;font-size:13px;font-weight:700;border-radius:10px;padding:2px 10px;margin:2px 0 4px}
+.conf-alta{background:#e6f2eb;color:#1f7a4d}.conf-media{background:#fff4d6;color:#8a6100}.conf-baja{background:#fde8e6;color:#cc3a2e}
+.pron-det summary{cursor:pointer;color:#6d28d9;font-size:14px;font-weight:600}
+.pron-det p{font-size:13px;color:#6b7280;line-height:1.45}
